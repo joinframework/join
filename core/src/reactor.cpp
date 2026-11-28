@@ -379,8 +379,10 @@ int Reactor::registerHandler (int fd, EventHandler* handler, uint32_t events) no
 
     if (JOIN_UNLIKELY (epoll_ctl (_epoll, op, fd, &ev) == -1))
     {
+        // LCOV_EXCL_START
         lastError = std::make_error_code (static_cast<std::errc> (errno));
         return -1;
+        // LCOV_EXCL_STOP
     }
 
     handler->_handle = fd;
@@ -409,7 +411,7 @@ int Reactor::unregisterHandler (EventHandler* handler) noexcept
     int err = epoll_ctl (_epoll, EPOLL_CTL_DEL, handler->_handle, nullptr);
     if (JOIN_UNLIKELY (err == -1))
     {
-        lastError = std::make_error_code (static_cast<std::errc> (errno));
+        lastError = std::make_error_code (static_cast<std::errc> (errno)); // LCOV_EXCL_LINE
     }
 
     for (int i = 0; i < _dispatchedCount; ++i)
