@@ -171,9 +171,10 @@ int Ping::ping (const IpAddress& source, const std::string& destination, int siz
 {
     PingStats stats (_device, source, destination, size, interval, _ttl, df);
 
+    PingHandler handler (*this);
     Icmp::Socket socket;
 
-    if (open (socket, stats) == -1)
+    if (open (socket, handler, stats) == -1)
     {
         notify (onFailure, stats);
         return 0;
@@ -205,7 +206,7 @@ int Ping::ping (const IpAddress& source, const std::string& destination, int siz
         }
     }
 
-    close (socket);
+    close (socket, handler);
 
     stats._stop = std::chrono::steady_clock::now ();
 
@@ -244,9 +245,10 @@ int Ping::pathMtu (const IpAddress& source, const std::string& destination, std:
 
     PingStats stats (_device, source, destination, 0, interval, _ttl, IP_PMTUDISC_DO);
 
+    PingHandler handler (*this);
     Icmp::Socket socket;
 
-    if (open (socket, stats) == -1)
+    if (open (socket, handler, stats) == -1)
     {
         notify (onFailure, stats);
         return -1;
@@ -305,7 +307,7 @@ int Ping::pathMtu (const IpAddress& source, const std::string& destination, std:
         stats._size = std::max (0, mtu - overhead);
     }
 
-    close (socket);
+    close (socket, handler);
 
     stats._stop = std::chrono::steady_clock::now ();
 
@@ -323,9 +325,10 @@ int Ping::trace (const IpAddress& source, const std::string& destination, int ma
 {
     PingStats stats (_device, source, destination, size, std::chrono::milliseconds (0), _ttl, df);
 
+    PingHandler handler (*this);
     Icmp::Socket socket;
 
-    if (open (socket, stats) == -1)
+    if (open (socket, handler, stats) == -1)
     {
         notify (onFailure, stats);
         return -1;
@@ -384,7 +387,7 @@ int Ping::trace (const IpAddress& source, const std::string& destination, int ma
         }
     }
 
-    close (socket);
+    close (socket, handler);
 
     stats._stop = std::chrono::steady_clock::now ();
 
@@ -418,7 +421,7 @@ int Ping::headerSize (const PingStats& stats)
 //   CLASS     : Ping
 //   METHOD    : open
 // =========================================================================
-int Ping::open (Icmp::Socket& socket, PingStats& stats)
+int Ping::open (Icmp::Socket& socket, PingHandler& handler, PingStats& stats)
 {
     if (IpAddress::isIpAddress (stats.host ()))
     {
@@ -486,7 +489,7 @@ int Ping::open (Icmp::Socket& socket, PingStats& stats)
         return -1;  // LCOV_EXCL_LINE
     }
 
-    if (_reactor.addHandler (socket.handle (), this) == -1)
+    if (_reactor.addHandler (socket.handle (), &handler) == -1)
     {
         return fail (stats, lastError, "ping: add handler: " + lastError.message ());  // LCOV_EXCL_LINE
     }
@@ -535,9 +538,9 @@ int Ping::setFilter (Icmp::Socket& socket, PingStats& stats)
 //   CLASS     : Ping
 //   METHOD    : close
 // =========================================================================
-void Ping::close (Icmp::Socket& socket)
+void Ping::close (Icmp::Socket& socket, PingHandler& handler)
 {
-    _reactor.delHandler (socket.handle ());
+    _reactor.delHandler (&handler);
     socket.close ();
 }
 

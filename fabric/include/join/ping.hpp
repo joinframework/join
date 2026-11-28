@@ -438,7 +438,7 @@ namespace join
     /**
      * @brief ICMP echo client.
      */
-    class Ping : public EventHandler
+    class Ping
     {
     public:
         /// notification callback definition.
@@ -586,6 +586,45 @@ namespace join
 
     protected:
         /**
+         * @brief socket handler.
+         */
+        class PingHandler final : public EventHandler
+        {
+        public:
+            /**
+             * @brief create instance.
+             * @param owner socket handler owner.
+             */
+            explicit PingHandler (Ping& owner) noexcept
+            : _owner (owner)
+            {
+            }
+
+        protected:
+            /**
+             * @brief method called when data are ready to be read.
+             * @param fd file descriptor.
+             */
+            void onReadable (int fd) override final
+            {
+                _owner.onReadable (fd);
+            }
+
+            /**
+             * @brief method called when an error occurred.
+             * @param fd file descriptor.
+             */
+            void onError (int fd) override final
+            {
+                _owner.onError (fd);
+            }
+
+        private:
+            /// owning ping.
+            Ping& _owner;
+        };
+
+        /**
          * @brief check if the last failure occurred before the request could be transmitted.
          * @param stats sequence statistics.
          * @param transmitted number of requests sent before the last attempt.
@@ -603,10 +642,11 @@ namespace join
         /**
          * @brief resolve the destination then open and register the socket used by a sequence.
          * @param socket socket to open.
+         * @param handler socket handler of the socket.
          * @param stats sequence statistics.
          * @return 0 on success, -1 on failure.
          */
-        int open (Icmp::Socket& socket, PingStats& stats);
+        int open (Icmp::Socket& socket, PingHandler& handler, PingStats& stats);
 
         /**
          * @brief restrict the ICMP messages delivered to the given socket.
@@ -619,8 +659,9 @@ namespace join
         /**
          * @brief unregister and close the socket used by a sequence.
          * @param socket socket to close.
+         * @param handler socket handler of the socket.
          */
-        void close (Icmp::Socket& socket);
+        void close (Icmp::Socket& socket, PingHandler& handler);
 
         /**
          * @brief send an echo request through the given socket and wait for its answer.
@@ -635,13 +676,13 @@ namespace join
          * @brief method called when data are ready to be read.
          * @param fd file descriptor.
          */
-        void onReadable (int fd) override final;
+        void onReadable (int fd);
 
         /**
          * @brief method called when an error occurred.
          * @param fd file descriptor.
          */
-        void onError (int fd) override final;
+        void onError (int fd);
 
         /**
          * @brief safe way to notify sequence events.
