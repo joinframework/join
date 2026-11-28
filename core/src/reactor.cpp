@@ -411,7 +411,9 @@ int Reactor::unregisterHandler (EventHandler* handler) noexcept
     int err = epoll_ctl (_epoll, EPOLL_CTL_DEL, handler->_handle, nullptr);
     if (JOIN_UNLIKELY (err == -1))
     {
-        lastError = std::make_error_code (static_cast<std::errc> (errno)); // LCOV_EXCL_LINE
+        // LCOV_EXCL_START
+        lastError = std::make_error_code (static_cast<std::errc> (errno));
+        // LCOV_EXCL_STOP
     }
 
     for (int i = 0; i < _dispatchedCount; ++i)
