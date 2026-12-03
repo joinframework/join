@@ -32,7 +32,7 @@
 #include <gtest/gtest.h>
 
 using join::ScopedStats;
-using join::Rdtsc;
+using join::Monotonic;
 using join::Semaphore;
 using join::Backoff;
 using join::ShmMem;
@@ -398,10 +398,10 @@ TEST_F (ShmSpsc, pushBenchmark)
             }
         }
         sem.post ();
-        Rdtsc::Stats stats ("SPSC push");
+        Monotonic::Stats stats ("SPSC push");
         for (uint64_t i = 0; i < num; ++i)
         {
-            ScopedStats<Rdtsc::Stats> guard (stats);
+            ScopedStats<Monotonic::Stats> guard (stats);
             EXPECT_EQ (prod.push (data), 0) << join::lastError.message ();
         }
         std::cout << join::statsHeader << "\n";
@@ -444,10 +444,10 @@ TEST_F (ShmSpsc, popBenchmark)
         Semaphore sem (_name);
         sem.wait ();
         ShmMem::Spsc::Queue<uint64_t> cons (capacity, _name);
-        Rdtsc::Stats stats ("SPSC pop");
+        Monotonic::Stats stats ("SPSC pop");
         for (uint64_t i = 0; i < num; ++i)
         {
-            ScopedStats<Rdtsc::Stats> guard (stats);
+            ScopedStats<Monotonic::Stats> guard (stats);
             EXPECT_EQ (cons.pop (data), 0) << join::lastError.message ();
         }
         std::cout << join::statsHeader << "\n";
@@ -537,7 +537,6 @@ TEST_F (ShmSpsc, mbind)
  */
 int main (int argc, char** argv)
 {
-    Rdtsc::calibrate ();
     testing::InitGoogleTest (&argc, argv);
     return RUN_ALL_TESTS ();
 }

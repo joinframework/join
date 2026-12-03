@@ -31,7 +31,7 @@
 #include <gtest/gtest.h>
 
 using join::ScopedStats;
-using join::Rdtsc;
+using join::Monotonic;
 using join::LocalMem;
 using join::Thread;
 
@@ -276,20 +276,20 @@ TEST (LocalSlab, benchmark)
         });
     }
 
-    Rdtsc::Stats aStats ("allocate");
-    Rdtsc::Stats dStats ("deallocate");
+    Monotonic::Stats aStats ("allocate");
+    Monotonic::Stats dStats ("deallocate");
 
     for (int i = 0; i < iterations; ++i)
     {
         void* p = nullptr;
         {
-            ScopedStats<Rdtsc::Stats> guard (aStats);
+            ScopedStats<Monotonic::Stats> guard (aStats);
             p = allocator.allocate (64);
         }
         EXPECT_NE (p, nullptr);
         if (p)
         {
-            ScopedStats<Rdtsc::Stats> guard (dStats);
+            ScopedStats<Monotonic::Stats> guard (dStats);
             allocator.deallocate (p);
         }
     }
@@ -309,7 +309,6 @@ TEST (LocalSlab, benchmark)
  */
 int main (int argc, char** argv)
 {
-    Rdtsc::calibrate ();
     testing::InitGoogleTest (&argc, argv);
     return RUN_ALL_TESTS ();
 }
