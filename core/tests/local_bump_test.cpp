@@ -31,10 +31,10 @@
 #include <gtest/gtest.h>
 
 using join::ScopedStats;
+using join::Monotonic;
 using join::BumpPlain;
 using join::LocalMem;
 using join::Thread;
-using join::Rdtsc;
 
 /**
  * @brief test move.
@@ -291,13 +291,13 @@ TEST (LocalBump, benchmark)
         });
     }
 
-    Rdtsc::Stats aStats ("allocate");
+    Monotonic::Stats aStats ("allocate");
 
     for (int i = 0; i < iterations; ++i)
     {
         void* p = nullptr;
         {
-            ScopedStats<Rdtsc::Stats> guard (aStats);
+            ScopedStats<Monotonic::Stats> guard (aStats);
             p = allocator.allocate (16);
         }
         EXPECT_NE (p, nullptr);
@@ -314,13 +314,13 @@ TEST (LocalBump, benchmark)
     LocalMem::BumpAllocator<iterations * 16, BumpPlain> plain;
     plain.mlock ();
 
-    Rdtsc::Stats pStats ("allocate plain");
+    Monotonic::Stats pStats ("allocate plain");
 
     for (int i = 0; i < iterations; ++i)
     {
         void* p = nullptr;
         {
-            ScopedStats<Rdtsc::Stats> guard (pStats);
+            ScopedStats<Monotonic::Stats> guard (pStats);
             p = plain.allocate (16);
         }
         EXPECT_NE (p, nullptr);
@@ -336,7 +336,6 @@ TEST (LocalBump, benchmark)
  */
 int main (int argc, char** argv)
 {
-    Rdtsc::calibrate ();
     testing::InitGoogleTest (&argc, argv);
     return RUN_ALL_TESTS ();
 }

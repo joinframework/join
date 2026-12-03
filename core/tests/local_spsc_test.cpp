@@ -31,7 +31,7 @@
 #include <gtest/gtest.h>
 
 using join::ScopedStats;
-using join::Rdtsc;
+using join::Monotonic;
 using join::LocalMem;
 using join::Thread;
 
@@ -348,11 +348,11 @@ TEST (LocalSpsc, pushBenchmark)
     }
 
     ready.store (true, std::memory_order_release);
-    Rdtsc::Stats stats ("SPSC push");
+    Monotonic::Stats stats ("SPSC push");
 
     for (uint64_t i = 0; i < num; ++i)
     {
-        ScopedStats<Rdtsc::Stats> guard (stats);
+        ScopedStats<Monotonic::Stats> guard (stats);
         EXPECT_EQ (queue.push (data), 0) << join::lastError.message ();
     }
 
@@ -392,11 +392,11 @@ TEST (LocalSpsc, popBenchmark)
     }
 
     uint64_t data = 0;
-    Rdtsc::Stats stats ("SPSC pop");
+    Monotonic::Stats stats ("SPSC pop");
 
     for (uint64_t i = 0; i < num; ++i)
     {
-        ScopedStats<Rdtsc::Stats> guard (stats);
+        ScopedStats<Monotonic::Stats> guard (stats);
         EXPECT_EQ (queue.pop (data), 0) << join::lastError.message ();
     }
 
@@ -482,7 +482,6 @@ TEST (LocalSpsc, mbind)
  */
 int main (int argc, char** argv)
 {
-    Rdtsc::calibrate ();
     testing::InitGoogleTest (&argc, argv);
     return RUN_ALL_TESTS ();
 }

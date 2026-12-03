@@ -32,7 +32,7 @@
 #include <gtest/gtest.h>
 
 using join::ScopedStats;
-using join::Rdtsc;
+using join::Monotonic;
 using join::Semaphore;
 using join::ShmMem;
 using join::Thread;
@@ -358,14 +358,14 @@ TEST_F (ShmMpmc, pushBenchmark)
             }
         }
         sem.post ();
-        Rdtsc::Stats stats ("MPMC push");
+        Monotonic::Stats stats ("MPMC push");
         for (int p = 0; p < numProducers; ++p)
         {
             producers.emplace_back ([&] () {
                 ShmMem::Mpmc::Queue<uint64_t> prod (capacity, _name);
                 for (uint64_t i = 0; i < msgPerProducer; ++i)
                 {
-                    ScopedStats<Rdtsc::Stats> guard (stats);
+                    ScopedStats<Monotonic::Stats> guard (stats);
                     EXPECT_EQ (prod.push (data), 0) << join::lastError.message ();
                 }
             });
@@ -437,7 +437,7 @@ TEST_F (ShmMpmc, popBenchmark)
         const uint64_t msgPerConsumer = num / numConsumers;
         Semaphore sem (_name);
         sem.wait ();
-        Rdtsc::Stats stats ("MPMC pop");
+        Monotonic::Stats stats ("MPMC pop");
         for (int p = 0; p < numConsumers; ++p)
         {
             consumers.emplace_back ([&] () {
@@ -445,7 +445,7 @@ TEST_F (ShmMpmc, popBenchmark)
                 uint64_t data = 0;
                 for (uint64_t i = 0; i < msgPerConsumer; ++i)
                 {
-                    ScopedStats<Rdtsc::Stats> guard (stats);
+                    ScopedStats<Monotonic::Stats> guard (stats);
                     EXPECT_EQ (cons.pop (data), 0) << join::lastError.message ();
                 }
             });
@@ -550,7 +550,6 @@ TEST_F (ShmMpmc, mbind)
  */
 int main (int argc, char** argv)
 {
-    Rdtsc::calibrate ();
     testing::InitGoogleTest (&argc, argv);
     return RUN_ALL_TESTS ();
 }

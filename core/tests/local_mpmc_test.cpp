@@ -31,7 +31,7 @@
 #include <gtest/gtest.h>
 
 using join::ScopedStats;
-using join::Rdtsc;
+using join::Monotonic;
 using join::LocalMem;
 using join::Thread;
 
@@ -291,7 +291,7 @@ TEST (LocalMpmc, pushBenchmark)
         }
     }
     ready.store (true, std::memory_order_release);
-    Rdtsc::Stats stats ("MPMC push");
+    Monotonic::Stats stats ("MPMC push");
     for (int i = 0; i < numProducers; ++i)
     {
         producers.emplace_back ([&] () {
@@ -302,7 +302,7 @@ TEST (LocalMpmc, pushBenchmark)
             }
             for (uint64_t j = 0; j < msgPerProducer; ++j)
             {
-                ScopedStats<Rdtsc::Stats> guard (stats);
+                ScopedStats<Monotonic::Stats> guard (stats);
                 EXPECT_EQ (queue.push (localData), 0) << join::lastError.message ();
             }
         });
@@ -373,14 +373,14 @@ TEST (LocalMpmc, popBenchmark)
     }
     ready.store (true, std::memory_order_release);
     std::vector<Thread> consumers;
-    Rdtsc::Stats stats ("MPMC pop");
+    Monotonic::Stats stats ("MPMC pop");
     for (int p = 0; p < numConsumers; ++p)
     {
         consumers.emplace_back ([&] () {
             uint64_t threadData = 0;
             for (uint64_t i = 0; i < msgPerConsumer; ++i)
             {
-                ScopedStats<Rdtsc::Stats> guard (stats);
+                ScopedStats<Monotonic::Stats> guard (stats);
                 EXPECT_EQ (queue.pop (threadData), 0) << join::lastError.message ();
             }
         });
@@ -483,7 +483,6 @@ TEST (LocalMpmc, mbind)
  */
 int main (int argc, char** argv)
 {
-    Rdtsc::calibrate ();
     testing::InitGoogleTest (&argc, argv);
     return RUN_ALL_TESTS ();
 }
