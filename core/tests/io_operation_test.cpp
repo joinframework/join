@@ -229,6 +229,9 @@ TEST (IoOperation, makeRead)
     ASSERT_EQ (op.data.rw.buf, buffer);
     ASSERT_EQ (op.data.rw.len, sizeof (buffer));
     ASSERT_EQ (op.data.rw.offset, -1);
+
+    op = IoOperation::makeRead (descriptor, buffer, sizeof (buffer), nullptr, false, 42);
+    ASSERT_EQ (op.data.rw.offset, 42);
 }
 
 /**
@@ -246,6 +249,9 @@ TEST (IoOperation, makeWrite)
     ASSERT_EQ (op.data.rw.buf, buffer);
     ASSERT_EQ (op.data.rw.len, sizeof (buffer));
     ASSERT_EQ (op.data.rw.offset, -1);
+
+    op = IoOperation::makeWrite (descriptor, buffer, sizeof (buffer), nullptr, false, 42);
+    ASSERT_EQ (op.data.rw.offset, 42);
 }
 
 /**

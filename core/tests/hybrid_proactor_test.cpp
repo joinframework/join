@@ -41,6 +41,8 @@
 #include <vector>
 
 // C.
+#include <sys/mman.h>
+#include <unistd.h>
 #include <cstdint>
 #include <poll.h>
 
@@ -1412,6 +1414,29 @@ TEST_F (HybridProactorTest, asyncWrite)
     ASSERT_EQ (std::string (rbuf, strlen (msg)), msg);
 
     FixedProactorThread::proactor ().fixedBuffer ().release (regbuf);
+
+    int fd = ::memfd_create ("asyncWrite", MFD_CLOEXEC);
+    ASSERT_NE (fd, -1) << strerror (errno);
+    ASSERT_EQ (::write (fd, "abcdef", 6), 6) << strerror (errno);
+
+    _memDescriptor.handle (fd);
+    _writeOp = IoOperation::makeWrite (_memDescriptor, "XY", 2, this, false, 2);
+    ASSERT_EQ (HybridProactorThread::proactor ().submit (_writeOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_writeOp && _result != 0;
+        }));
+        ASSERT_EQ (_result, 2);
+        _op = nullptr;
+        _result = 0;
+    }
+
+    char check[6] = {};
+    ASSERT_EQ (::pread (fd, check, sizeof (check), 0), 6) << strerror (errno);
+    ASSERT_EQ (std::string (check, sizeof (check)), "abXYef");
+    ASSERT_EQ (::close (fd), 0) << strerror (errno);
 }
 
 /**
@@ -1470,6 +1495,27 @@ TEST_F (HybridProactorTest, asyncRead)
     }
 
     FixedProactorThread::proactor ().fixedBuffer ().release (regbuf);
+
+    int fd = ::memfd_create ("asyncRead", MFD_CLOEXEC);
+    ASSERT_NE (fd, -1) << strerror (errno);
+    ASSERT_EQ (::write (fd, "abcdef", 6), 6) << strerror (errno);
+
+    _memDescriptor.handle (fd);
+    _readOp = IoOperation::makeRead (_memDescriptor, _buf, 2, this, false, 2);
+    ASSERT_EQ (HybridProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result != 0;
+        }));
+        ASSERT_EQ (_result, 2);
+        ASSERT_EQ (std::string (_buf, 2), "cd");
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (::close (fd), 0) << strerror (errno);
 }
 
 /**
