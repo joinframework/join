@@ -864,6 +864,8 @@ inline void join::BasicProactor::processOperation (IoOperation& op, uint32_t rev
 // =========================================================================
 inline int join::BasicProactor::executeOperation (IoOperation& op, uint32_t revents) noexcept
 {
+    static_assert (sizeof (off_t) == 8, "off_t must be 64 bits");
+
     for (;;)
     {
         switch (static_cast<IoOperation::Opcode> (op.code))
@@ -895,15 +897,15 @@ inline int join::BasicProactor::executeOperation (IoOperation& op, uint32_t reve
 
             case IoOperation::Opcode::Read:
                 {
-                    ssize_t n;
-                    if (op.data.rw.offset == -1)
-                    {
-                        n = ::read (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
-                    }
-                    else
+                    ssize_t n = -1;
+                    if (op.data.rw.offset != -1)
                     {
                         n = ::pread (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
                                      static_cast<off_t> (op.data.rw.offset));
+                    }
+                    if ((op.data.rw.offset == -1) || JOIN_UNLIKELY ((n == -1) && (errno == ESPIPE)))
+                    {
+                        n = ::read (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
                     }
                     if (JOIN_UNLIKELY ((n == -1) && (errno == EINTR)))
                     {
@@ -914,15 +916,15 @@ inline int join::BasicProactor::executeOperation (IoOperation& op, uint32_t reve
 
             case IoOperation::Opcode::Write:
                 {
-                    ssize_t n;
-                    if (op.data.rw.offset == -1)
-                    {
-                        n = ::write (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
-                    }
-                    else
+                    ssize_t n = -1;
+                    if (op.data.rw.offset != -1)
                     {
                         n = ::pwrite (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
                                       static_cast<off_t> (op.data.rw.offset));
+                    }
+                    if ((op.data.rw.offset == -1) || JOIN_UNLIKELY ((n == -1) && (errno == ESPIPE)))
+                    {
+                        n = ::write (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
                     }
                     if (JOIN_UNLIKELY ((n == -1) && (errno == EINTR)))
                     {
