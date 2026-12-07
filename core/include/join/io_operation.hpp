@@ -194,6 +194,9 @@ namespace join
 
             /// number of bytes to transfer.
             uint32_t len;
+
+            /// file offset.
+            int64_t offset;
         };
 
         /**
@@ -203,10 +206,11 @@ namespace join
          * @param len number of bytes to read.
          * @param handler handler to notify on completion.
          * @param linked link this SQE to the next one (io_uring only).
+         * @param offset file offset, -1 for the current position.
          * @return initialized IoOperation.
          */
         static IoOperation makeRead (IoDescriptor& descriptor, void* buf, size_t len, CompletionHandler* handler,
-                                     bool linked = false) noexcept;
+                                     bool linked = false, int64_t offset = -1) noexcept;
 
         /**
          * @brief build a regular write operation.
@@ -215,10 +219,11 @@ namespace join
          * @param len number of bytes to write.
          * @param handler handler to notify on completion.
          * @param linked link this SQE to the next one (io_uring only).
+         * @param offset file offset, -1 for the current position.
          * @return initialized IoOperation.
          */
         static IoOperation makeWrite (IoDescriptor& descriptor, const void* buf, size_t len, CompletionHandler* handler,
-                                      bool linked = false) noexcept;
+                                      bool linked = false, int64_t offset = -1) noexcept;
 
         /**
          * @brief payload for sendmsg / recvmsg.
@@ -236,6 +241,9 @@ namespace join
 
             /// provided buffer group.
             uint16_t group;
+
+            /// buffer ring bound to this operation.
+            IoRingBuffer* ring;
         };
 
         /**
@@ -299,6 +307,9 @@ namespace join
 
             /// provided buffer group.
             uint16_t group;
+
+            /// buffer ring bound to this operation.
+            IoRingBuffer* ring;
         };
 
         /**
@@ -401,9 +412,6 @@ namespace join
 
         /// operation code specific payload.
         Data data = {};
-
-        /// buffer ring bound to this operation.
-        IoRingBuffer* ring = nullptr;
 
         /// timer id.
         ssize_t timer = 0;

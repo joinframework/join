@@ -52,7 +52,6 @@ IoOperation::IoOperation (const IoOperation& other) noexcept
     descriptor = other.descriptor;
     flags = other.flags;
     data = other.data;
-    ring = other.ring;
     timer = other.timer;
 }
 
@@ -76,7 +75,6 @@ IoOperation& IoOperation::operator= (const IoOperation& other) noexcept
     descriptor = other.descriptor;
     flags = other.flags;
     data = other.data;
-    ring = other.ring;
     timer = other.timer;
     return *this;
 }
@@ -165,7 +163,7 @@ IoOperation IoOperation::makeConnect (IoDescriptor& descriptor, const sockaddr* 
 //   METHOD    : makeRead
 // =========================================================================
 IoOperation IoOperation::makeRead (IoDescriptor& descriptor, void* buf, size_t len, CompletionHandler* handler,
-                                   bool linked) noexcept
+                                   bool linked, int64_t offset) noexcept
 {
     IoOperation op;
     op.code = static_cast<uint8_t> (IoOperation::Opcode::Read);
@@ -174,6 +172,7 @@ IoOperation IoOperation::makeRead (IoDescriptor& descriptor, void* buf, size_t l
     op.descriptor = &descriptor;
     op.data.rw.buf = buf;
     op.data.rw.len = static_cast<uint32_t> (len);
+    op.data.rw.offset = offset;
     return op;
 }
 
@@ -182,7 +181,7 @@ IoOperation IoOperation::makeRead (IoDescriptor& descriptor, void* buf, size_t l
 //   METHOD    : makeWrite
 // =========================================================================
 IoOperation IoOperation::makeWrite (IoDescriptor& descriptor, const void* buf, size_t len, CompletionHandler* handler,
-                                    bool linked) noexcept
+                                    bool linked, int64_t offset) noexcept
 {
     IoOperation op;
     op.code = static_cast<uint8_t> (IoOperation::Opcode::Write);
@@ -191,6 +190,7 @@ IoOperation IoOperation::makeWrite (IoDescriptor& descriptor, const void* buf, s
     op.descriptor = &descriptor;
     op.data.rw.buf = const_cast<void*> (buf);
     op.data.rw.len = static_cast<uint32_t> (len);
+    op.data.rw.offset = offset;
     return op;
 }
 
@@ -228,6 +228,7 @@ IoOperation IoOperation::makeRecvmsgMulti (IoDescriptor& descriptor, uint16_t gr
     op.data.msg.namelen = static_cast<uint16_t> (msg->msg_namelen);
     op.data.msg.controllen = static_cast<uint16_t> (msg->msg_controllen);
     op.data.msg.group = group;
+    op.data.msg.ring = nullptr;
     return op;
 }
 
@@ -298,6 +299,7 @@ IoOperation IoOperation::makeRecvMulti (IoDescriptor& descriptor, uint16_t group
     op.data.stream.buf = nullptr;
     op.data.stream.len = 0;
     op.data.stream.group = group;
+    op.data.stream.ring = nullptr;
     op.flags = flags;
     return op;
 }

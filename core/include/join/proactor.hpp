@@ -1110,10 +1110,18 @@ inline void join::BasicProactor::dispatchOperation (IoOperation& op, int result,
         backoff ();  // LCOV_EXCL_LINE
     }
 
-    if (op.ring != nullptr)
+    if (JOIN_UNLIKELY (op.multishot))
     {
-        op.ring->unbind ();
-        op.ring = nullptr;
+        if ((op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg)) && (op.data.msg.ring != nullptr))
+        {
+            op.data.msg.ring->unbind ();
+            op.data.msg.ring = nullptr;
+        }
+        else if ((op.code == static_cast<uint8_t> (IoOperation::Opcode::Recv)) && (op.data.stream.ring != nullptr))
+        {
+            op.data.stream.ring->unbind ();
+            op.data.stream.ring = nullptr;
+        }
     }
 
     op.more = false;

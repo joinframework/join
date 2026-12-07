@@ -82,7 +82,7 @@ TEST (IoOperation, copy)
     ASSERT_EQ (copy.handler, op.handler);
     ASSERT_EQ (copy.descriptor, op.descriptor);
     ASSERT_EQ (copy.data.msg.msg, op.data.msg.msg);
-    ASSERT_EQ (copy.ring, op.ring);
+    ASSERT_EQ (copy.data.msg.ring, op.data.msg.ring);
     ASSERT_EQ (copy.timer, op.timer);
 
     IoOperation assigned;
@@ -103,7 +103,7 @@ TEST (IoOperation, copy)
     ASSERT_EQ (assigned.handler, op.handler);
     ASSERT_EQ (assigned.descriptor, op.descriptor);
     ASSERT_EQ (assigned.data.msg.msg, op.data.msg.msg);
-    ASSERT_EQ (assigned.ring, op.ring);
+    ASSERT_EQ (assigned.data.msg.ring, op.data.msg.ring);
     ASSERT_EQ (assigned.timer, op.timer);
 }
 
@@ -228,6 +228,7 @@ TEST (IoOperation, makeRead)
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.rw.buf, buffer);
     ASSERT_EQ (op.data.rw.len, sizeof (buffer));
+    ASSERT_EQ (op.data.rw.offset, -1);
 }
 
 /**
@@ -244,6 +245,7 @@ TEST (IoOperation, makeWrite)
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.rw.buf, buffer);
     ASSERT_EQ (op.data.rw.len, sizeof (buffer));
+    ASSERT_EQ (op.data.rw.offset, -1);
 }
 
 /**
@@ -289,6 +291,7 @@ TEST (IoOperation, makeRecvmsgMulti)
     ASSERT_EQ (op.flags, MSG_DONTWAIT);
     ASSERT_EQ (op.data.msg.namelen, sizeof (struct sockaddr_storage));
     ASSERT_EQ (op.data.msg.controllen, CMSG_SPACE (sizeof (int)));
+    ASSERT_EQ (op.data.msg.ring, nullptr);
 }
 
 /**
@@ -372,6 +375,7 @@ TEST (IoOperation, makeRecvMulti)
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.stream.buf, nullptr);
     ASSERT_EQ (op.data.stream.len, 0U);
+    ASSERT_EQ (op.data.stream.ring, nullptr);
     ASSERT_EQ (op.flags, MSG_DONTWAIT);
 }
 

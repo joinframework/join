@@ -176,13 +176,13 @@ protected:
 
         {
             ScopedLock<Mutex> lock (_mut);
-            if ((op.ring != nullptr) && (result > 0))
+            if (op.more && (result > 0))
             {
                 if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
                 {
                     ::memcpy (_buf, op.data.msg.msg->msg_iov->iov_base, result);
                 }
-                else
+                else if (op.code == static_cast<uint8_t> (IoOperation::Opcode::Recv))
                 {
                     ::memcpy (_buf, op.data.stream.buf, result);
                 }
