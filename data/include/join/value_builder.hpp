@@ -465,7 +465,7 @@ namespace join
         }
 
         /// start of each open container in _stack.
-        size_t _starts[saxMaxDepth] = {};
+        size_t _starts[saxMaxDepth];
 
         /// number of open containers.
         size_t _depth = 0;

@@ -661,7 +661,14 @@ int join::BasicProactor<IoPolicy>::submitOperation (IoOperation& op, bool flush,
 
     if (JOIN_UNLIKELY (ring != nullptr))
     {
-        op.ring = ring;
+        if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+        {
+            op.data.msg.ring = ring;
+        }
+        else
+        {
+            op.data.stream.ring = ring;
+        }
         ring->bind ();
     }
 
@@ -846,11 +853,13 @@ void join::BasicProactor<IoPolicy>::prepareSqe (io_uring_sqe* sqe, IoOperation& 
             {
                 if (_fixedBuffer.owns (op.data.rw.buf, op.data.rw.len))
                 {
-                    io_uring_prep_read_fixed (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len, 0, 0);
+                    io_uring_prep_read_fixed (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
+                                              static_cast<uint64_t> (op.data.rw.offset), 0);
                     break;
                 }
             }
-            io_uring_prep_read (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len, 0);
+            io_uring_prep_read (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
+                                static_cast<uint64_t> (op.data.rw.offset));
             break;
 
         case IoOperation::Opcode::Write:
@@ -858,11 +867,13 @@ void join::BasicProactor<IoPolicy>::prepareSqe (io_uring_sqe* sqe, IoOperation& 
             {
                 if (_fixedBuffer.owns (op.data.rw.buf, op.data.rw.len))
                 {
-                    io_uring_prep_write_fixed (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len, 0, 0);
+                    io_uring_prep_write_fixed (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
+                                               static_cast<uint64_t> (op.data.rw.offset), 0);
                     break;
                 }
             }
-            io_uring_prep_write (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len, 0);
+            io_uring_prep_write (sqe, op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
+                                 static_cast<uint64_t> (op.data.rw.offset));
             break;
 
         case IoOperation::Opcode::RecvMsg:
@@ -997,10 +1008,11 @@ inline void join::BasicProactor<IoPolicy>::dispatchCqe (io_uring_cqe* cqe) noexc
     if ((cqe->flags & IORING_CQE_F_BUFFER) != 0)
     {
         bid = static_cast<uint16_t> (cqe->flags >> IORING_CQE_BUFFER_SHIFT);
-        br = op->ring;
 
         if (op->code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
         {
+            br = op->data.msg.ring;
+
             msghdr reserved = {};
             reserved.msg_namelen = op->data.msg.namelen;
             reserved.msg_controllen = op->data.msg.controllen;
@@ -1028,6 +1040,7 @@ inline void join::BasicProactor<IoPolicy>::dispatchCqe (io_uring_cqe* cqe) noexc
         }
         else
         {
+            br = op->data.stream.ring;
             op->data.stream.buf = br->get (bid);
         }
     }

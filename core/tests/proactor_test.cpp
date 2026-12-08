@@ -176,13 +176,13 @@ protected:
 
         {
             ScopedLock<Mutex> lock (_mut);
-            if ((op.ring != nullptr) && (result > 0))
+            if (op.more && (result > 0))
             {
                 if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
                 {
                     ::memcpy (_buf, op.data.msg.msg->msg_iov->iov_base, result);
                 }
-                else
+                else if (op.code == static_cast<uint8_t> (IoOperation::Opcode::Recv))
                 {
                     ::memcpy (_buf, op.data.stream.buf, result);
                 }
@@ -1681,6 +1681,52 @@ TEST_F (ProactorTest, asyncWrite)
 
     FixedProactorThread::proactor ().fixedBuffer ().release (regbuf);
 #endif
+
+    int fds[2] = {-1, -1};
+    ASSERT_EQ (::pipe2 (fds, O_NONBLOCK), 0) << strerror (errno);
+    _memDescriptor.handle (fds[1]);
+    _writeOp = IoOperation::makeWrite (_memDescriptor, "XY", 2, this, false, 2);
+    ASSERT_EQ (ProactorThread::proactor ().submit (_writeOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_writeOp && _result != 0;
+        }));
+        ASSERT_EQ (_result, 2);
+        _op = nullptr;
+        _result = 0;
+    }
+
+    char check[6] = {};
+    ASSERT_EQ (::read (fds[0], check, sizeof (check)), 2) << strerror (errno);
+    ASSERT_EQ (std::string (check, 2), "XY");
+    ASSERT_EQ (::close (fds[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (fds[1]), 0) << strerror (errno);
+
+#ifdef JOIN_HAS_IO_URING
+    int fd = ::memfd_create ("asyncWrite", MFD_CLOEXEC);
+    ASSERT_NE (fd, -1) << strerror (errno);
+    ASSERT_EQ (::write (fd, "abcdef", 6), 6) << strerror (errno);
+
+    _memDescriptor.handle (fd);
+    _writeOp = IoOperation::makeWrite (_memDescriptor, "XY", 2, this, false, 2);
+    ASSERT_EQ (ProactorThread::proactor ().submit (_writeOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_writeOp && _result != 0;
+        }));
+        ASSERT_EQ (_result, 2);
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (::pread (fd, check, sizeof (check), 0), 6) << strerror (errno);
+    ASSERT_EQ (std::string (check, sizeof (check)), "abXYef");
+    ASSERT_EQ (::close (fd), 0) << strerror (errno);
+#endif
 }
 
 /**
@@ -1740,6 +1786,50 @@ TEST_F (ProactorTest, asyncRead)
     }
 
     FixedProactorThread::proactor ().fixedBuffer ().release (regbuf);
+#endif
+
+    int fds[2] = {-1, -1};
+    ASSERT_EQ (::pipe2 (fds, O_NONBLOCK), 0) << strerror (errno);
+    ASSERT_EQ (::write (fds[1], "abcdef", 6), 6) << strerror (errno);
+    _memDescriptor.handle (fds[0]);
+    _readOp = IoOperation::makeRead (_memDescriptor, _buf, 2, this, false, 2);
+    ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result != 0;
+        }));
+        ASSERT_EQ (_result, 2);
+        ASSERT_EQ (std::string (_buf, 2), "ab");
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (::close (fds[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (fds[1]), 0) << strerror (errno);
+
+#ifdef JOIN_HAS_IO_URING
+    int fd = ::memfd_create ("asyncRead", MFD_CLOEXEC);
+    ASSERT_NE (fd, -1) << strerror (errno);
+    ASSERT_EQ (::write (fd, "abcdef", 6), 6) << strerror (errno);
+
+    _memDescriptor.handle (fd);
+    _readOp = IoOperation::makeRead (_memDescriptor, _buf, 2, this, false, 2);
+    ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result != 0;
+        }));
+        ASSERT_EQ (_result, 2);
+        ASSERT_EQ (std::string (_buf, 2), "cd");
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (::close (fd), 0) << strerror (errno);
 #endif
 }
 
@@ -1986,6 +2076,24 @@ TEST_F (ProactorTest, asyncRecvmsgMulti)
         _op = nullptr;
         _result = 0;
     }
+
+    int fd = ::memfd_create ("asyncRecvmsgMulti", MFD_CLOEXEC);
+    ASSERT_NE (fd, -1) << strerror (errno);
+
+    _memDescriptor.handle (fd);
+    _readOp = IoOperation::makeRecvmsgMulti (_memDescriptor, 1, &msg, 0, this);
+
+    if (ProactorThread::proactor ().submit (_readOp, true, true) == 0)
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result < 0;
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (::close (fd), 0) << strerror (errno);
 
     ASSERT_EQ (ProactorThread::proactor ().unregisterBufferRing (1), 0) << join::lastError.message ();
 }

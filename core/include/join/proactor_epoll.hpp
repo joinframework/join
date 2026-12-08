@@ -506,7 +506,14 @@ inline int join::BasicProactor::submitOperation (IoOperation& op, [[maybe_unused
 
     if (JOIN_UNLIKELY (ring != nullptr))
     {
-        op.ring = ring;
+        if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+        {
+            op.data.msg.ring = ring;
+        }
+        else
+        {
+            op.data.stream.ring = ring;
+        }
         ring->bind ();
     }
 
@@ -529,8 +536,15 @@ inline int join::BasicProactor::submitOperation (IoOperation& op, [[maybe_unused
 
         if (JOIN_UNLIKELY (ring != nullptr))
         {
-            op.ring->unbind ();
-            op.ring = nullptr;
+            ring->unbind ();
+            if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+            {
+                op.data.msg.ring = nullptr;
+            }
+            else
+            {
+                op.data.stream.ring = nullptr;
+            }
         }
 
         resetOperation (op);
@@ -761,9 +775,17 @@ inline void join::BasicProactor::processOperation (IoOperation& op, uint32_t rev
     IoRingBuffer* br = nullptr;
     uint16_t bid = 0;
 
-    if (op.ring != nullptr)
+    if (JOIN_UNLIKELY (op.multishot && ((op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg)) ||
+                                        (op.code == static_cast<uint8_t> (IoOperation::Opcode::Recv)))))
     {
-        br = op.ring;
+        if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+        {
+            br = op.data.msg.ring;
+        }
+        else
+        {
+            br = op.data.stream.ring;
+        }
         bid = static_cast<uint16_t> (br->select ());
 
         if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
@@ -842,6 +864,8 @@ inline void join::BasicProactor::processOperation (IoOperation& op, uint32_t rev
 // =========================================================================
 inline int join::BasicProactor::executeOperation (IoOperation& op, uint32_t revents) noexcept
 {
+    static_assert (sizeof (off_t) == 8, "off_t must be 64 bits");
+
     for (;;)
     {
         switch (static_cast<IoOperation::Opcode> (op.code))
@@ -873,7 +897,16 @@ inline int join::BasicProactor::executeOperation (IoOperation& op, uint32_t reve
 
             case IoOperation::Opcode::Read:
                 {
-                    ssize_t n = ::read (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
+                    ssize_t n = -1;
+                    if (op.data.rw.offset != -1)
+                    {
+                        n = ::pread (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
+                                     static_cast<off_t> (op.data.rw.offset));
+                    }
+                    if ((op.data.rw.offset == -1) || JOIN_UNLIKELY ((n == -1) && (errno == ESPIPE)))
+                    {
+                        n = ::read (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
+                    }
                     if (JOIN_UNLIKELY ((n == -1) && (errno == EINTR)))
                     {
                         continue;  // LCOV_EXCL_LINE
@@ -883,7 +916,16 @@ inline int join::BasicProactor::executeOperation (IoOperation& op, uint32_t reve
 
             case IoOperation::Opcode::Write:
                 {
-                    ssize_t n = ::write (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
+                    ssize_t n = -1;
+                    if (op.data.rw.offset != -1)
+                    {
+                        n = ::pwrite (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len,
+                                      static_cast<off_t> (op.data.rw.offset));
+                    }
+                    if ((op.data.rw.offset == -1) || JOIN_UNLIKELY ((n == -1) && (errno == ESPIPE)))
+                    {
+                        n = ::write (op.descriptor->handle (), op.data.rw.buf, op.data.rw.len);
+                    }
                     if (JOIN_UNLIKELY ((n == -1) && (errno == EINTR)))
                     {
                         continue;  // LCOV_EXCL_LINE
