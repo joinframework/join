@@ -196,6 +196,22 @@ IoOperation IoOperation::makeWrite (IoDescriptor& descriptor, const void* buf, s
 
 // =========================================================================
 //   CLASS     : IoOperation
+//   METHOD    : makeFsync
+// =========================================================================
+IoOperation IoOperation::makeFsync (IoDescriptor& descriptor, bool dataOnly, CompletionHandler* handler,
+                                    bool linked) noexcept
+{
+    IoOperation op;
+    op.code = static_cast<uint8_t> (IoOperation::Opcode::Fsync);
+    op.handler = handler;
+    op.linked = linked;
+    op.descriptor = &descriptor;
+    op.flags = dataOnly;
+    return op;
+}
+
+// =========================================================================
+//   CLASS     : IoOperation
 //   METHOD    : makeRecvmsg
 // =========================================================================
 IoOperation IoOperation::makeRecvmsg (IoDescriptor& descriptor, msghdr* msg, int flags, CompletionHandler* handler,

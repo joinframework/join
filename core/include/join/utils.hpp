@@ -50,6 +50,23 @@
 #define JOIN_LIKELY(x) __builtin_expect (!!(x), 1)
 #define JOIN_UNLIKELY(x) __builtin_expect (!!(x), 0)
 
+#if defined(__SANITIZE_THREAD__)
+#define JOIN_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define JOIN_TSAN 1
+#endif
+#endif
+
+#ifdef JOIN_TSAN
+#include <sanitizer/tsan_interface.h>
+#define JOIN_TSAN_ACQUIRE(addr) __tsan_acquire (addr)
+#define JOIN_TSAN_RELEASE(addr) __tsan_release (addr)
+#else
+#define JOIN_TSAN_ACQUIRE(addr)
+#define JOIN_TSAN_RELEASE(addr)
+#endif
+
 #define OUT_ENUM(a) \
     case a:         \
         return #a
@@ -420,41 +437,6 @@ namespace join
         func (std::forward<Args> (args)...);
         auto end = std::chrono::steady_clock::now ();
         return std::chrono::duration_cast<std::chrono::milliseconds> (end - beg);
-    }
-
-    /**
-     * @brief converts time_point to timespec.
-     * @param timePoint the time point to convert.
-     * @return timespec structure.
-     */
-    template <typename Clock, typename Duration>
-    struct timespec toTimespec (std::chrono::time_point<Clock, Duration> timePoint)
-    {
-        auto secs = std::chrono::time_point_cast<std::chrono::seconds> (timePoint);
-        auto ns = std::chrono::time_point_cast<std::chrono::nanoseconds> (timePoint) -
-                  std::chrono::time_point_cast<std::chrono::nanoseconds> (secs);
-
-        auto scount = secs.time_since_epoch ().count ();
-        auto ncount = ns.count ();
-
-        return {.tv_sec = scount, .tv_nsec = ncount};
-    }
-
-    /**
-     * @brief converts duration to timespec.
-     * @param duration the duration to convert.
-     * @return timespec structure.
-     */
-    template <typename Rep, typename Period>
-    struct timespec toTimespec (std::chrono::duration<Rep, Period> duration)
-    {
-        auto secs = std::chrono::duration_cast<std::chrono::seconds> (duration);
-        auto ns = std::chrono::duration_cast<std::chrono::nanoseconds> (duration - secs);
-
-        auto scount = secs.count ();
-        auto ncount = ns.count ();
-
-        return {.tv_sec = scount, .tv_nsec = ncount};
     }
 
     /**

@@ -28,6 +28,7 @@
 // libjoin.
 #include <join/error.hpp>
 #include <join/utils.hpp>
+#include <join/file.hpp>
 
 // C++.
 #include <system_error>
@@ -582,11 +583,10 @@ namespace join
         : _size (other._size)
         , _name (std::move (other._name))
         , _ptr (other._ptr)
-        , _fd (other._fd)
+        , _file (std::move (other._file))
         {
             other._size = 0;
             other._ptr = nullptr;
-            other._fd = -1;
         }
 
         /**
@@ -601,11 +601,10 @@ namespace join
             _size = other._size;
             _name = std::move (other._name);
             _ptr = other._ptr;
-            _fd = other._fd;
+            _file = std::move (other._file);
 
             other._size = 0;
             other._ptr = nullptr;
-            other._fd = -1;
 
             return *this;
         }
@@ -721,54 +720,48 @@ namespace join
         {
             bool created = true;
 
-            _fd = ::shm_open (_name.c_str (), O_CREAT | O_RDWR | O_EXCL | O_CLOEXEC, 0644);
-            if ((_fd == -1) && (errno == EEXIST))
+            int fd = ::shm_open (_name.c_str (), O_CREAT | O_RDWR | O_EXCL | O_CLOEXEC, 0644);
+            if ((fd == -1) && (errno == EEXIST))
             {
                 created = false;
-                _fd = ::shm_open (_name.c_str (), O_RDWR | O_CLOEXEC, 0644);
+                fd = ::shm_open (_name.c_str (), O_RDWR | O_CLOEXEC, 0644);
             }
 
-            if (_fd == -1)
+            if (fd == -1)
             {
                 throw std::system_error (errno, std::generic_category (), "shm_open failed");
             }
 
+            _file = File (fd);
+
             if (!created)
             {
-                struct stat st;
-
-                if (fstat (_fd, &st) == -1)
+                int64_t size = _file.size ();
+                if (size == -1)
                 {
                     // LCOV_EXCL_START
-                    int err = errno;
-                    ::close (_fd);
-                    throw std::system_error (err, std::generic_category (), "fstat failed");
+                    throw std::system_error (lastError, "fstat failed");
                     // LCOV_EXCL_STOP
                 }
 
-                if (static_cast<uint64_t> (st.st_size) != _size)
+                if (static_cast<uint64_t> (size) != _size)
                 {
-                    ::close (_fd);
                     throw std::runtime_error ("shared memory size mismatch");
                 }
             }
             else
             {
-                if (::ftruncate (_fd, _size) == -1)
+                if (::ftruncate (_file.handle (), _size) == -1)
                 {
-                    int err = errno;
-                    ::close (_fd);
-                    throw std::system_error (err, std::generic_category (), "ftruncate failed");
+                    throw std::system_error (errno, std::generic_category (), "ftruncate failed");
                 }
             }
 
-            _ptr = ::mmap (nullptr, _size, PROT_READ | PROT_WRITE, MAP_SHARED, _fd, 0);
+            _ptr = ::mmap (nullptr, _size, PROT_READ | PROT_WRITE, MAP_SHARED, _file.handle (), 0);
 
             if (_ptr == MAP_FAILED)
             {
-                int err = errno;
-                ::close (_fd);
-                throw std::system_error (err, std::generic_category (), "mmap failed");
+                throw std::system_error (errno, std::generic_category (), "mmap failed");
             }
         }
 
@@ -784,11 +777,7 @@ namespace join
                 _ptr = nullptr;
             }
 
-            if (_fd != -1)
-            {
-                ::close (_fd);
-                _fd = -1;
-            }
+            _file.close ();
 
             _name.clear ();
             _size = 0;
@@ -803,8 +792,8 @@ namespace join
         /// pointer to mapped shared memory.
         void* _ptr = nullptr;
 
-        /// shared memory file descriptor.
-        int _fd = -1;
+        /// shared memory file.
+        File _file;
     };
 }
 

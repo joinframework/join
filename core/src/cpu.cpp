@@ -23,17 +23,19 @@
  */
 
 // libjoin.
+#include <join/file.hpp>
 #include <join/cpu.hpp>
 
 // C++.
 #include <algorithm>
+#include <charconv>
 #include <iostream>
-#include <fstream>
 #include <tuple>
 #include <map>
 
 // C.
 #include <dirent.h>
+#include <fcntl.h>
 #include <cstdlib>
 #include <cstring>
 
@@ -41,6 +43,7 @@ using join::LogicalCpu;
 using join::PhysicalCore;
 using join::NumaNode;
 using join::CpuTopology;
+using join::File;
 
 // =========================================================================
 //   CLASS     : CpuTopology
@@ -127,10 +130,12 @@ int CpuTopology::readInt (const std::string& path)
 {
     int value = -1;
 
-    std::ifstream file (path);
-    if (file)
+    File file (path.c_str (), O_RDONLY | O_CLOEXEC);
+    char buffer[32];
+    ssize_t n = file.read (buffer, sizeof (buffer));
+    if (n > 0)
     {
-        file >> value;
+        std::from_chars (buffer, buffer + n, value);
     }
 
     return value;

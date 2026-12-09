@@ -28,6 +28,7 @@
 // libjoin.
 #include <join/protocol.hpp>
 #include <join/endpoint.hpp>
+#include <join/clock.hpp>
 #include <join/utils.hpp>
 #include <join/error.hpp>
 

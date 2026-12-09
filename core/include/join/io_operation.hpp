@@ -71,6 +71,7 @@ namespace join
             Connect,   /**< initiate an outgoing connection. */
             Read,      /**< read from a file descriptor. */
             Write,     /**< write to a file descriptor. */
+            Fsync,     /**< synchronize a file with its storage device. */
             RecvMsg,   /**< receive a message with ancillary data. */
             SendMsg,   /**< send a message with ancillary data. */
             SendMsgZc, /**< send a message with ancillary data without copy. */
@@ -224,6 +225,17 @@ namespace join
          */
         static IoOperation makeWrite (IoDescriptor& descriptor, const void* buf, size_t len, CompletionHandler* handler,
                                       bool linked = false, int64_t offset = -1) noexcept;
+
+        /**
+         * @brief build a file synchronization operation.
+         * @param descriptor file descriptor.
+         * @param dataOnly synchronize data only, as fdatasync.
+         * @param handler handler to notify on completion.
+         * @param linked link this SQE to the next one (io_uring only).
+         * @return initialized IoOperation.
+         */
+        static IoOperation makeFsync (IoDescriptor& descriptor, bool dataOnly, CompletionHandler* handler,
+                                      bool linked = false) noexcept;
 
         /**
          * @brief payload for sendmsg / recvmsg.
@@ -401,7 +413,7 @@ namespace join
         /// true while a multishot operation stays armed.
         bool more : 1 = false;
 
-        /// accept / send / recv flags.
+        /// accept / send / recv / fsync flags.
         int flags = 0;
 
         /// handler to dispatch to on completion.

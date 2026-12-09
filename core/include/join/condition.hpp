@@ -28,6 +28,7 @@
 // libjoin.
 #include <join/mutex.hpp>
 #include <join/error.hpp>
+#include <join/clock.hpp>
 #include <join/utils.hpp>
 
 // C++.

@@ -28,6 +28,7 @@
 // libjoin.
 #include <join/thread.hpp>
 #include <join/mutex.hpp>
+#include <join/utils.hpp>
 
 // Linux.
 #include <sys/syscall.h>
@@ -38,23 +39,6 @@
 // C++.
 #include <cstdlib>
 #include <atomic>
-
-#if defined(__SANITIZE_THREAD__)
-#define JOIN_TSAN 1
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define JOIN_TSAN 1
-#endif
-#endif
-
-#ifdef JOIN_TSAN
-#include <sanitizer/tsan_interface.h>
-#define JOIN_TSAN_ACQUIRE(addr) __tsan_acquire (addr)
-#define JOIN_TSAN_RELEASE(addr) __tsan_release (addr)
-#else
-#define JOIN_TSAN_ACQUIRE(addr)
-#define JOIN_TSAN_RELEASE(addr)
-#endif
 
 namespace join
 {

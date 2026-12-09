@@ -45,6 +45,7 @@
 
 // C.
 #include <fnmatch.h>
+#include <ctime>
 
 namespace join
 {
@@ -145,8 +146,9 @@ namespace join
             if (!this->_response.hasHeader ("Date"))
             {
                 std::stringstream gmt;
+                std::tm tm;
                 std::time_t ti = std::time (nullptr);
-                gmt << std::put_time (std::gmtime (&ti), "%a, %d %b %Y %H:%M:%S GMT");
+                gmt << std::put_time (::gmtime_r (&ti, &tm), "%a, %d %b %Y %H:%M:%S GMT");
                 this->_response.header ("Date", gmt.str ());
             }
             if (!this->_response.hasHeader ("Server"))
@@ -294,7 +296,8 @@ namespace join
 
             // check modif time.
             std::stringstream modifTime;
-            modifTime << std::put_time (std::gmtime (&sbuf.st_ctime), "%a, %d %b %Y %H:%M:%S GMT");
+            std::tm tm;
+            modifTime << std::put_time (::gmtime_r (&sbuf.st_mtime, &tm), "%a, %d %b %Y %H:%M:%S GMT");
             if (compareNoCase (this->_request.header ("If-Modified-Since"), modifTime.str ()))
             {
                 this->sendRedirect ("304", "Not Modified");
@@ -306,7 +309,7 @@ namespace join
 
             // set content.
             this->_response.header ("Content-Length", std::to_string (sbuf.st_size));
-            this->_response.header ("Content-Type", join::mime (path));
+            this->_response.header ("Content-Type", std::string (join::mime (path)));
             this->_response.header ("Cache-Control", "no-cache");
 
             // send headers.

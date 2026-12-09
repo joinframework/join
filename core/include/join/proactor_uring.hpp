@@ -876,6 +876,11 @@ void join::BasicProactor<IoPolicy>::prepareSqe (io_uring_sqe* sqe, IoOperation& 
                                  static_cast<uint64_t> (op.data.rw.offset));
             break;
 
+        case IoOperation::Opcode::Fsync:
+            static_assert (IORING_FSYNC_DATASYNC == 1, "fsync flags must map to the data only flag");
+            io_uring_prep_fsync (sqe, op.descriptor->handle (), static_cast<uint32_t> (op.flags));
+            break;
+
         case IoOperation::Opcode::RecvMsg:
             if (op.multishot)
             {
