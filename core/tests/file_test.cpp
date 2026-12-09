@@ -446,6 +446,9 @@ TEST_F (FileTest, rename)
     ASSERT_EQ (join::lastError, std::errc::no_such_file_or_directory);
 
     ASSERT_EQ (file.open (_path.c_str ()), 0) << join::lastError.message ();
+    ASSERT_EQ (file.rename ("/nonexistent/file_test.txt"), -1);
+    ASSERT_EQ (join::lastError, std::errc::no_such_file_or_directory);
+
     ASSERT_EQ (file.rename (_other), 0) << join::lastError.message ();
     ASSERT_EQ (file.path (), _other);
     ASSERT_EQ (::access (_path.c_str (), F_OK), -1);
@@ -464,6 +467,12 @@ TEST_F (FileTest, remove)
     ASSERT_EQ (file.remove (), 0) << join::lastError.message ();
     ASSERT_FALSE (file.opened ());
     ASSERT_EQ (::access (_path.c_str (), F_OK), -1);
+
+    ASSERT_EQ (file.open (_path.c_str (), O_RDWR | O_CREAT | O_CLOEXEC), 0) << join::lastError.message ();
+    ASSERT_EQ (::unlink (_path.c_str ()), 0) << strerror (errno);
+    ASSERT_EQ (file.remove (), -1);
+    ASSERT_EQ (join::lastError, std::errc::no_such_file_or_directory);
+    ASSERT_TRUE (file.opened ());
 }
 
 /**
@@ -482,6 +491,9 @@ TEST_F (FileTest, symlink)
     ssize_t n = ::readlink (_link.c_str (), target, sizeof (target));
     ASSERT_NE (n, -1) << strerror (errno);
     ASSERT_EQ (std::string (target, static_cast<size_t> (n)), _path);
+
+    ASSERT_EQ (file.symlink (_link), -1);
+    ASSERT_EQ (join::lastError, std::errc::file_exists);
 }
 
 /**
