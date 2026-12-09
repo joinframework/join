@@ -41,6 +41,18 @@
 namespace join
 {
     /**
+     * @brief asynchronous operation traits.
+     */
+    template <class... Ops>
+    struct BasicAsyncOpTraits
+    {
+        static_assert (sizeof...(Ops) > 0, "traits must describe at least one operation");
+
+        /// size of the largest asynchronous operation.
+        static constexpr size_t maxSize = std::max ({sizeof (Ops)...});
+    };
+
+    /**
      * @brief asynchronous accept operation.
      */
     template <class Protocol, class ProactorType>
@@ -120,10 +132,10 @@ namespace join
     };
 
     /**
-     * @brief asynchronous read operation.
+     * @brief asynchronous socket read operation.
      */
     template <class Protocol, class ProactorType>
-    struct BasicAsyncRead
+    struct BasicAsyncSocketRead
     {
         using Endpoint = typename Protocol::Endpoint;
 
@@ -155,10 +167,10 @@ namespace join
     };
 
     /**
-     * @brief asynchronous write operation.
+     * @brief asynchronous socket write operation.
      */
     template <class Protocol, class ProactorType>
-    struct BasicAsyncWrite
+    struct BasicAsyncSocketWrite
     {
         /// handler invoked on completion.
         using Write = Function<void (const std::error_code&, size_t), 16>;
@@ -180,25 +192,63 @@ namespace join
     };
 
     /**
-     * @brief asynchronous operation traits.
-     */
-    template <class... Ops>
-    struct BasicAsyncOpTraits
-    {
-        static_assert (sizeof...(Ops) > 0, "traits must describe at least one operation");
-
-        /// size of the largest asynchronous operation.
-        static constexpr size_t maxSize = std::max ({sizeof (Ops)...});
-    };
-
-    /**
      * @brief asynchronous socket operation traits.
      */
     template <class Protocol, class ProactorType>
-    using AsyncOp =
+    using AsyncSocketOp =
         BasicAsyncOpTraits<BasicAsyncConnect<Protocol, ProactorType>, BasicAsyncDisconnect<Protocol, ProactorType>,
-                           BasicAsyncWait<Protocol, ProactorType>, BasicAsyncRead<Protocol, ProactorType>,
-                           BasicAsyncWrite<Protocol, ProactorType>>;
+                           BasicAsyncWait<Protocol, ProactorType>, BasicAsyncSocketRead<Protocol, ProactorType>,
+                           BasicAsyncSocketWrite<Protocol, ProactorType>>;
+
+    /**
+     * @brief asynchronous file read operation.
+     */
+    struct AsyncFileRead
+    {
+        /// handler invoked on completion.
+        using Read = Function<void (const std::error_code&, size_t), 16>;
+
+        /// operation submitted to the proactor.
+        IoOperation op = {};
+
+        /// handler invoked on completion.
+        Read readHandler;
+    };
+
+    /**
+     * @brief asynchronous file write operation.
+     */
+    struct AsyncFileWrite
+    {
+        /// handler invoked on completion.
+        using Write = Function<void (const std::error_code&, size_t), 16>;
+
+        /// operation submitted to the proactor.
+        IoOperation op = {};
+
+        /// handler invoked on completion.
+        Write writeHandler;
+    };
+
+    /**
+     * @brief asynchronous file fsync operation.
+     */
+    struct AsyncFileFsync
+    {
+        /// handler invoked on completion.
+        using Fsync = Function<void (const std::error_code&), 16>;
+
+        /// operation submitted to the proactor.
+        IoOperation op = {};
+
+        /// handler invoked on completion.
+        Fsync fsyncHandler;
+    };
+
+    /**
+     * @brief asynchronous file operation traits.
+     */
+    using AsyncFileOp = BasicAsyncOpTraits<AsyncFileRead, AsyncFileWrite, AsyncFileFsync>;
 }
 
 #endif

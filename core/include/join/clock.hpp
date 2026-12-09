@@ -63,6 +63,53 @@ namespace join
     class BasicWheel;
 
     /**
+     * @brief converts time_point to timespec.
+     * @param timePoint the time point to convert.
+     * @return timespec structure.
+     */
+    template <typename Clock, typename Duration>
+    struct timespec toTimespec (std::chrono::time_point<Clock, Duration> timePoint)
+    {
+        auto secs = std::chrono::time_point_cast<std::chrono::seconds> (timePoint);
+        auto ns = std::chrono::time_point_cast<std::chrono::nanoseconds> (timePoint) -
+                  std::chrono::time_point_cast<std::chrono::nanoseconds> (secs);
+
+        auto scount = secs.time_since_epoch ().count ();
+        auto ncount = ns.count ();
+
+        return {.tv_sec = scount, .tv_nsec = ncount};
+    }
+
+    /**
+     * @brief converts duration to timespec.
+     * @param duration the duration to convert.
+     * @return timespec structure.
+     */
+    template <typename Rep, typename Period>
+    struct timespec toTimespec (std::chrono::duration<Rep, Period> duration)
+    {
+        auto secs = std::chrono::duration_cast<std::chrono::seconds> (duration);
+        auto ns = std::chrono::duration_cast<std::chrono::nanoseconds> (duration - secs);
+
+        auto scount = secs.count ();
+        auto ncount = ns.count ();
+
+        return {.tv_sec = scount, .tv_nsec = ncount};
+    }
+
+    /**
+     * @brief converts timespec to time_point.
+     * @param ts timespec structure.
+     * @return time point.
+     */
+    template <class Clock = std::chrono::system_clock>
+    typename Clock::time_point toTimePoint (const struct timespec& ts) noexcept
+    {
+        return typename Clock::time_point (std::chrono::duration_cast<typename Clock::duration> (
+            std::chrono::seconds (ts.tv_sec) + std::chrono::nanoseconds (ts.tv_nsec)));
+    }
+
+    /**
      * @brief minimal clock type used as a type tag for time_point parameterization.
      */
     struct NanoClock

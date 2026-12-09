@@ -255,6 +255,26 @@ TEST (IoOperation, makeWrite)
 }
 
 /**
+ * @brief Test makeFsync.
+ */
+TEST (IoOperation, makeFsync)
+{
+    IoDescriptor descriptor (8);
+
+    auto op = IoOperation::makeFsync (descriptor, false, nullptr);
+
+    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Fsync));
+    ASSERT_EQ (op.handler, nullptr);
+    ASSERT_EQ (op.descriptor, &descriptor);
+    ASSERT_EQ (op.flags, 0);
+    ASSERT_FALSE (op.linked);
+
+    op = IoOperation::makeFsync (descriptor, true, nullptr, true);
+    ASSERT_EQ (op.flags, 1);
+    ASSERT_TRUE (op.linked);
+}
+
+/**
  * @brief Test makeRecvmsg.
  */
 TEST (IoOperation, makeRecvmsg)

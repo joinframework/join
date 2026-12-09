@@ -198,7 +198,7 @@ int main (int argc, char* argv[])
             case 'P':
                 file = optarg;
                 request.method (join::HttpMethod::Post);
-                request.header ("Content-Type", join::mime (file));
+                request.header ("Content-Type", std::string (join::mime (file)));
                 break;
             case 't':
                 timeout = std::stoi (optarg);
@@ -206,7 +206,7 @@ int main (int argc, char* argv[])
             case 'U':
                 file = optarg;
                 request.method (join::HttpMethod::Put);
-                request.header ("Content-Type", join::mime (file));
+                request.header ("Content-Type", std::string (join::mime (file)));
                 break;
             case 'v':
                 verbose = true;

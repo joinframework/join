@@ -30,6 +30,7 @@
 #include <join/thread.hpp>
 #include <join/queue.hpp>
 #include <join/wheel.hpp>
+#include <join/clock.hpp>
 #include <join/utils.hpp>
 
 // C++.

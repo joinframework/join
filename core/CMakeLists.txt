@@ -17,6 +17,7 @@ set(PUBLIC_HEADERS
     include/join/error.hpp
     include/join/utils.hpp
     include/join/filesystem.hpp
+    include/join/file.hpp
     include/join/traits.hpp
     include/join/variant.hpp
     include/join/reactor.hpp
@@ -52,6 +53,7 @@ set(PUBLIC_HEADERS
     include/join/async_datagram_socket.hpp
     include/join/async_stream_socket.hpp
     include/join/async_acceptor.hpp
+    include/join/async_file.hpp
     include/join/cpu.hpp
     include/join/clock.hpp
     include/join/timer.hpp
@@ -77,6 +79,7 @@ set(SOURCES
     src/mac_address.cpp
     src/ip_address.cpp
     src/cpu.cpp
+    src/file.cpp
 )
 
 if(NOT JOIN_ENABLE_IO_URING)

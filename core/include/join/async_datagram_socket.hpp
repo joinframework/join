@@ -47,10 +47,10 @@ namespace join
         using Socket = typename Protocol::Socket;
         using Endpoint = typename Protocol::Endpoint;
         using TimePoint = typename ProactorType::TimePoint;
-        using AsyncRead = BasicAsyncRead<Protocol, ProactorType>;
+        using AsyncRead = BasicAsyncSocketRead<Protocol, ProactorType>;
         using ReadHandler = typename AsyncRead::Read;
         using ReadFromHandler = typename AsyncRead::ReadFrom;
-        using AsyncWrite = BasicAsyncWrite<Protocol, ProactorType>;
+        using AsyncWrite = BasicAsyncSocketWrite<Protocol, ProactorType>;
         using WriteHandler = typename AsyncWrite::Write;
 
         /**

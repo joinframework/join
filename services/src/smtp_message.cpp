@@ -30,6 +30,9 @@
 #include <iterator>
 #include <iomanip>
 
+// C.
+#include <ctime>
+
 using join::SmtpSender;
 using join::SmtpRecipient;
 using join::SmtpRecipients;
@@ -380,8 +383,9 @@ int SmtpMessage::writeHeaders (std::ostream& out) const
 
     // write date.
     out << "Date: ";
+    std::tm tm;
     std::time_t ti = std::time (nullptr);
-    out << std::put_time (std::gmtime (&ti), "%a, %d %b %Y %H:%M:%S GMT");
+    out << std::put_time (::gmtime_r (&ti, &tm), "%a, %d %b %Y %H:%M:%S GMT");
     out << "\r\n";
 
     // write sender.

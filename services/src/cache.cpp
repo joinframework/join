@@ -24,6 +24,7 @@
 
 // libjoin.
 #include <join/cache.hpp>
+#include <join/file.hpp>
 
 // C.
 #include <sys/mman.h>
@@ -34,6 +35,7 @@
 #include <cerrno>
 
 using join::Cache;
+using join::File;
 
 // =========================================================================
 //   CLASS     : Cache
@@ -72,22 +74,20 @@ void* Cache::get (const std::string& fileName, struct stat& sbuf)
 
     void* ptr = nullptr;
 
-    int fd = open (fileName.c_str (), O_RDONLY);
-    if (fd >= 0)
+    File file (fileName.c_str (), O_RDONLY | O_CLOEXEC);
+    if (file.opened () && (::fstat (file.handle (), &sbuf) == 0))
     {
         std::unique_ptr<CacheEntry> entry = std::make_unique<CacheEntry> ();
         if (entry != nullptr)
         {
             entry->size = sbuf.st_size;
             entry->modifTime = sbuf.st_ctim;
-            entry->addr = mmap (0, entry->size, PROT_READ, MAP_PRIVATE, fd, 0);
+            entry->addr = mmap (0, entry->size, PROT_READ, MAP_PRIVATE, file.handle (), 0);
             if (entry->addr != MAP_FAILED)
             {
                 ptr = _entries.emplace (fileName, std::move (entry)).first->second->addr;
             }
         }
-
-        close (fd);
     }
 
     return ptr;

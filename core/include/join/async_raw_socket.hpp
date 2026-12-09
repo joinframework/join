@@ -60,10 +60,10 @@ namespace join
         using ConnectHandler = typename AsyncConnect::Connect;
         using AsyncDisconnect = BasicAsyncDisconnect<Protocol, ProactorType>;
         using DisconnectHandler = typename AsyncDisconnect::Disconnect;
-        using AsyncRead = BasicAsyncRead<Protocol, ProactorType>;
+        using AsyncRead = BasicAsyncSocketRead<Protocol, ProactorType>;
         using ReadHandler = typename AsyncRead::Read;
         using ReadFromHandler = typename AsyncRead::ReadFrom;
-        using AsyncWrite = BasicAsyncWrite<Protocol, ProactorType>;
+        using AsyncWrite = BasicAsyncSocketWrite<Protocol, ProactorType>;
         using WriteHandler = typename AsyncWrite::Write;
 
         /**

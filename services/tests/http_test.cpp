@@ -481,7 +481,7 @@ TEST_F (HttpTest, notModified)
     struct stat sbuf;
     std::stringstream modifTime;
     ASSERT_EQ (stat (_sampleFile.c_str (), &sbuf), 0);
-    modifTime << std::put_time (std::gmtime (&sbuf.st_ctime), "%a, %d %b %Y %H:%M:%S GMT");
+    modifTime << std::put_time (std::gmtime (&sbuf.st_mtime), "%a, %d %b %Y %H:%M:%S GMT");
 
     Http::Client client (_host, _port);
 
