@@ -421,6 +421,30 @@ namespace join
         };
 
         /**
+         * @brief write command to queue and wake dispatcher.
+         * @param cmd command to write.
+         * @param sync wait for completion if true.
+         * @return 0 on success, -1 on failure.
+         */
+        int writeCommand (Command&& cmd, bool sync) noexcept;
+
+        /**
+         * @brief wake the event loop up, coalesced with the pending wake ups.
+         */
+        void wakeup () noexcept;
+
+        /**
+         * @brief read and process all pending commands from queue.
+         */
+        void readCommands () noexcept;
+
+        /**
+         * @brief process a single command.
+         * @param cmd command to process.
+         */
+        void processCommand (const Command& cmd) noexcept;
+
+        /**
          * @brief register or update handler with epoll.
          * @param fd file descriptor.
          * @param handler handler pointer.
@@ -437,34 +461,35 @@ namespace join
         int unregisterHandler (EventHandler* handler) noexcept;
 
         /**
-         * @brief write command to queue and wake dispatcher.
-         * @param cmd command to write.
-         * @param sync wait for completion if true.
+         * @brief add descriptor to epoll.
+         * @param fd file descriptor.
+         * @param data data reported with the descriptor events.
+         * @param events epoll event mask.
          * @return 0 on success, -1 on failure.
          */
-        int writeCommand (Command&& cmd, bool sync) noexcept;
+        int add (int fd, void* data, uint32_t events) noexcept;
 
         /**
-         * @brief wake the event loop up, coalesced with the pending wake ups.
+         * @brief modify descriptor in epoll.
+         * @param fd file descriptor.
+         * @param data data reported with the descriptor events.
+         * @param events epoll event mask.
+         * @return 0 on success, -1 on failure.
          */
-        void wakeup () noexcept;
+        int modify (int fd, void* data, uint32_t events) noexcept;
 
         /**
-         * @brief process a single command.
-         * @param cmd command to process.
+         * @brief remove descriptor from epoll.
+         * @param fd file descriptor.
+         * @param data data reported with the descriptor events.
+         * @return 0 on success, -1 on failure.
          */
-        void processCommand (const Command& cmd) noexcept;
+        int remove (int fd, void* data) noexcept;
 
         /**
-         * @brief read and process all pending commands from queue.
+         * @brief main event loop running in dispatcher thread.
          */
-        void readCommands () noexcept;
-
-        /**
-         * @brief dispatch a single event to its handler.
-         * @param event epoll event.
-         */
-        void dispatchEvent (const epoll_event& event);
+        void eventLoop ();
 
         /**
          * @brief wait for events once and visit them.
@@ -502,9 +527,10 @@ namespace join
         }
 
         /**
-         * @brief main event loop running in dispatcher thread.
+         * @brief dispatch a single event to its handler.
+         * @param event epoll event.
          */
-        void eventLoop ();
+        void dispatchEvent (const epoll_event& event);
 
         /// timer wheel advanced by the event loop, built first so that nothing leaks if it throws.
         Wheel _wheel{*this};

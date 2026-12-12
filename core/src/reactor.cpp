@@ -251,99 +251,6 @@ bool Reactor::isReactorThread () const noexcept
 
 // =========================================================================
 //   CLASS     : Reactor
-//   METHOD    : registerHandler
-// =========================================================================
-int Reactor::registerHandler (int fd, EventHandler* handler, uint32_t events) noexcept
-{
-    if (JOIN_UNLIKELY (handler == nullptr))
-    {
-        lastError = make_error_code (Errc::InvalidParam);
-        return -1;
-    }
-
-    if (JOIN_UNLIKELY (fd < 0))
-    {
-        lastError = std::make_error_code (std::errc::bad_file_descriptor);
-        return -1;
-    }
-
-    if (JOIN_UNLIKELY (events == 0))
-    {
-        lastError = make_error_code (Errc::InvalidParam);
-        return -1;
-    }
-
-    if (JOIN_UNLIKELY ((handler->_handle != -1) && (handler->_handle != fd)))
-    {
-        lastError = make_error_code (Errc::InUse);
-        return -1;
-    }
-
-    struct epoll_event ev = {};
-    ev.events = events;
-    ev.data.ptr = handler;
-
-    int op = EPOLL_CTL_MOD;
-
-    if (handler->_handle == -1)
-    {
-        op = EPOLL_CTL_ADD;
-    }
-
-    if (JOIN_UNLIKELY (epoll_ctl (_epoll, op, fd, &ev) == -1))
-    {
-        // LCOV_EXCL_START
-        lastError = std::make_error_code (static_cast<std::errc> (errno));
-        return -1;
-        // LCOV_EXCL_STOP
-    }
-
-    handler->_handle = fd;
-
-    return 0;
-}
-
-// =========================================================================
-//   CLASS     : Reactor
-//   METHOD    : unregisterHandler
-// =========================================================================
-int Reactor::unregisterHandler (EventHandler* handler) noexcept
-{
-    if (JOIN_UNLIKELY (handler == nullptr))
-    {
-        lastError = make_error_code (Errc::InvalidParam);
-        return -1;
-    }
-
-    if (JOIN_UNLIKELY (handler->_handle == -1))
-    {
-        lastError = std::make_error_code (std::errc::no_such_file_or_directory);
-        return -1;
-    }
-
-    int err = epoll_ctl (_epoll, EPOLL_CTL_DEL, handler->_handle, nullptr);
-    if (JOIN_UNLIKELY (err == -1))
-    {
-        // LCOV_EXCL_START
-        lastError = std::make_error_code (static_cast<std::errc> (errno));
-        // LCOV_EXCL_STOP
-    }
-
-    for (int i = 0; i < _dispatchedCount; ++i)
-    {
-        if (_dispatched[i].data.ptr == handler)
-        {
-            _dispatched[i].data.ptr = nullptr;
-        }
-    }
-
-    handler->_handle = -1;
-
-    return err;
-}
-
-// =========================================================================
-//   CLASS     : Reactor
 //   METHOD    : writeCommand
 // =========================================================================
 int Reactor::writeCommand (Command&& cmd, bool sync) noexcept
@@ -402,6 +309,23 @@ void Reactor::wakeup () noexcept
 
 // =========================================================================
 //   CLASS     : Reactor
+//   METHOD    : readCommands
+// =========================================================================
+void Reactor::readCommands () noexcept
+{
+    uint64_t count;
+    [[maybe_unused]] ssize_t nread = ::read (_wakeup, &count, sizeof (count));
+    _notified.store (false);
+
+    Command cmd;
+    while (_commands.tryPop (cmd) == 0)
+    {
+        processCommand (cmd);
+    }
+}
+
+// =========================================================================
+//   CLASS     : Reactor
 //   METHOD    : processCommand
 // =========================================================================
 void Reactor::processCommand (const Command& cmd) noexcept
@@ -439,33 +363,144 @@ void Reactor::processCommand (const Command& cmd) noexcept
 
 // =========================================================================
 //   CLASS     : Reactor
-//   METHOD    : readCommands
+//   METHOD    : registerHandler
 // =========================================================================
-void Reactor::readCommands () noexcept
+int Reactor::registerHandler (int fd, EventHandler* handler, uint32_t events) noexcept
 {
-    uint64_t count;
-    [[maybe_unused]] ssize_t nread = ::read (_wakeup, &count, sizeof (count));
-    _notified.store (false);
-
-    Command cmd;
-    while (_commands.tryPop (cmd) == 0)
+    if (JOIN_UNLIKELY (handler == nullptr))
     {
-        processCommand (cmd);
+        lastError = make_error_code (Errc::InvalidParam);
+        return -1;
     }
+
+    if (JOIN_UNLIKELY (fd < 0))
+    {
+        lastError = std::make_error_code (std::errc::bad_file_descriptor);
+        return -1;
+    }
+
+    if (JOIN_UNLIKELY (events == 0))
+    {
+        lastError = make_error_code (Errc::InvalidParam);
+        return -1;
+    }
+
+    if (JOIN_UNLIKELY ((handler->_handle != -1) && (handler->_handle != fd)))
+    {
+        lastError = make_error_code (Errc::InUse);
+        return -1;
+    }
+
+    int err = 0;
+
+    if (handler->_handle == -1)
+    {
+        err = add (fd, handler, events);
+    }
+    else
+    {
+        err = modify (fd, handler, events);
+    }
+
+    if (JOIN_UNLIKELY (err == -1))
+    {
+        return -1;  // LCOV_EXCL_LINE
+    }
+
+    handler->_handle = fd;
+
+    return 0;
 }
 
 // =========================================================================
 //   CLASS     : Reactor
-//   METHOD    : dispatchEvent
+//   METHOD    : unregisterHandler
 // =========================================================================
-void Reactor::dispatchEvent (const epoll_event& event)
+int Reactor::unregisterHandler (EventHandler* handler) noexcept
 {
-    EventHandler* handler = static_cast<EventHandler*> (event.data.ptr);
-
-    if (JOIN_LIKELY (handler != nullptr))
+    if (JOIN_UNLIKELY (handler == nullptr))
     {
-        handler->onEvent (handler->_handle, event.events);
+        lastError = make_error_code (Errc::InvalidParam);
+        return -1;
     }
+
+    if (JOIN_UNLIKELY (handler->_handle == -1))
+    {
+        lastError = std::make_error_code (std::errc::no_such_file_or_directory);
+        return -1;
+    }
+
+    int err = remove (handler->_handle, handler);
+    handler->_handle = -1;
+
+    return err;
+}
+
+// =========================================================================
+//   CLASS     : Reactor
+//   METHOD    : add
+// =========================================================================
+int Reactor::add (int fd, void* data, uint32_t events) noexcept
+{
+    struct epoll_event ev = {};
+    ev.events = events;
+    ev.data.ptr = data;
+
+    if (JOIN_UNLIKELY (epoll_ctl (_epoll, EPOLL_CTL_ADD, fd, &ev) == -1))
+    {
+        // LCOV_EXCL_START
+        lastError = std::make_error_code (static_cast<std::errc> (errno));
+        return -1;
+        // LCOV_EXCL_STOP
+    }
+
+    return 0;
+}
+
+// =========================================================================
+//   CLASS     : Reactor
+//   METHOD    : modify
+// =========================================================================
+int Reactor::modify (int fd, void* data, uint32_t events) noexcept
+{
+    struct epoll_event ev = {};
+    ev.events = events;
+    ev.data.ptr = data;
+
+    if (JOIN_UNLIKELY (epoll_ctl (_epoll, EPOLL_CTL_MOD, fd, &ev) == -1))
+    {
+        // LCOV_EXCL_START
+        lastError = std::make_error_code (static_cast<std::errc> (errno));
+        return -1;
+        // LCOV_EXCL_STOP
+    }
+
+    return 0;
+}
+
+// =========================================================================
+//   CLASS     : Reactor
+//   METHOD    : remove
+// =========================================================================
+int Reactor::remove (int fd, void* data) noexcept
+{
+    int err = epoll_ctl (_epoll, EPOLL_CTL_DEL, fd, nullptr);
+    if (JOIN_UNLIKELY (err == -1))
+    {
+        // LCOV_EXCL_START
+        lastError = std::make_error_code (static_cast<std::errc> (errno));
+        // LCOV_EXCL_STOP
+    }
+
+    for (int i = 0; i < _dispatchedCount; ++i)
+    {
+        if (_dispatched[i].data.ptr == data)
+        {
+            _dispatched[i].data.ptr = nullptr;
+        }
+    }
+
+    return err;
 }
 
 // =========================================================================
@@ -487,6 +522,20 @@ void Reactor::eventLoop ()
         poll (WheelPolicy::timeout (_wheel, ts), [this] (const epoll_event& event) {
             dispatchEvent (event);
         });
+    }
+}
+
+// =========================================================================
+//   CLASS     : Reactor
+//   METHOD    : dispatchEvent
+// =========================================================================
+void Reactor::dispatchEvent (const epoll_event& event)
+{
+    EventHandler* handler = static_cast<EventHandler*> (event.data.ptr);
+
+    if (JOIN_LIKELY (handler != nullptr))
+    {
+        handler->onEvent (handler->_handle, event.events);
     }
 }
 
