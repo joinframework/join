@@ -226,7 +226,9 @@ namespace join
                     return -1;
                 }
 
-                return _reactor.wakeup ();
+                _reactor.wakeup ();
+
+                return 0;
             }
 
         private:
@@ -437,15 +439,15 @@ namespace join
         /**
          * @brief write command to queue and wake dispatcher.
          * @param cmd command to write.
+         * @param sync wait for completion if true.
          * @return 0 on success, -1 on failure.
          */
-        int writeCommand (const Command& cmd) noexcept;
+        int writeCommand (Command&& cmd, bool sync) noexcept;
 
         /**
          * @brief wake the event loop up, coalesced with the pending wake ups.
-         * @return 0 on success, -1 on failure.
          */
-        int wakeup () noexcept;
+        void wakeup () noexcept;
 
         /**
          * @brief process a single command.

@@ -114,36 +114,7 @@ int Reactor::addHandler (int fd, EventHandler* handler, bool wantRead, bool want
         return registerHandler (fd, handler, events);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_LIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Add, fd, events, handler, pdone, perrc, nullptr}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_LIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Add, fd, events, handler, nullptr, nullptr, nullptr}, sync);
 }
 
 // =========================================================================
@@ -157,36 +128,7 @@ int Reactor::delHandler (EventHandler* handler, bool sync) noexcept
         return unregisterHandler (handler);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_LIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Del, -1, 0, handler, pdone, perrc, nullptr}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_LIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Del, -1, 0, handler, nullptr, nullptr, nullptr}, sync);
 }
 
 // =========================================================================
@@ -200,36 +142,7 @@ int Reactor::invoke (InvokeHandler* fn, bool sync) noexcept
         return Invoker::call (fn);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_LIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Invoke, -1, 0, nullptr, pdone, perrc, fn}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_LIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Invoke, -1, 0, nullptr, nullptr, nullptr, fn}, sync);
 }
 
 // =========================================================================
@@ -266,7 +179,7 @@ void Reactor::stop (bool sync) noexcept
         return;
     }
 
-    writeCommand ({CommandType::Stop, -1, 0, nullptr, nullptr, nullptr, nullptr});
+    writeCommand ({CommandType::Stop, -1, 0, nullptr, nullptr, nullptr, nullptr}, false);
 
     if (JOIN_LIKELY (sync))
     {
@@ -433,37 +346,58 @@ int Reactor::unregisterHandler (EventHandler* handler) noexcept
 //   CLASS     : Reactor
 //   METHOD    : writeCommand
 // =========================================================================
-int Reactor::writeCommand (const Command& cmd) noexcept
+int Reactor::writeCommand (Command&& cmd, bool sync) noexcept
 {
-    if (_commands.push (cmd) == -1)
+    std::atomic<bool> done{false};
+    std::error_code errc;
+
+    if (sync)
+    {
+        cmd.done = &done;
+        cmd.errc = &errc;
+    }
+
+    if (JOIN_UNLIKELY (_commands.push (cmd) == -1))
     {
         return -1;  // LCOV_EXCL_LINE
     }
 
-    return wakeup ();
+    wakeup ();
+
+    if (sync)
+    {
+        Backoff backoff;
+        while (!done.load (std::memory_order_acquire))
+        {
+            backoff ();
+        }
+
+        if (JOIN_UNLIKELY (errc))
+        {
+            lastError = errc;
+            return -1;
+        }
+    }
+
+    return 0;
 }
 
 // =========================================================================
 //   CLASS     : Reactor
 //   METHOD    : wakeup
 // =========================================================================
-int Reactor::wakeup () noexcept
+void Reactor::wakeup () noexcept
 {
     if (_notified.exchange (true))
     {
-        return 0;
+        return;
     }
 
     uint64_t value = 1;
     if (JOIN_UNLIKELY (::write (_wakeup, &value, sizeof (uint64_t)) == -1))
     {
-        // LCOV_EXCL_START
-        _notified.store (false);
-        return -1;
-        // LCOV_EXCL_STOP
+        _notified.store (false);  // LCOV_EXCL_LINE
     }
-
-    return 0;
 }
 
 // =========================================================================

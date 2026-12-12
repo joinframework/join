@@ -121,36 +121,7 @@ int join::BasicProactor<IoPolicy>::flush (bool sync) noexcept
         return 0;
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_UNLIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Flush, nullptr, false, pdone, perrc, nullptr}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_UNLIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Flush, nullptr, false, nullptr, nullptr, nullptr}, sync);
 }
 
 // =========================================================================
@@ -190,7 +161,7 @@ void join::BasicProactor<IoPolicy>::stop (bool sync) noexcept
         return;
     }
 
-    writeCommand ({CommandType::Stop, nullptr, true, nullptr, nullptr, nullptr});
+    writeCommand ({CommandType::Stop, nullptr, true, nullptr, nullptr, nullptr}, false);
 
     if (JOIN_LIKELY (sync))
     {
@@ -458,25 +429,10 @@ typename join::BasicProactor<IoPolicy>::FixedBuffer& join::BasicProactor<IoPolic
 
 // =========================================================================
 //   CLASS     : BasicProactor
-//   METHOD    : writeCommand
-// =========================================================================
-template <typename IoPolicy>
-int join::BasicProactor<IoPolicy>::writeCommand (const Command& cmd) noexcept
-{
-    if (JOIN_UNLIKELY (_commands.push (cmd) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    return wakeup ();
-}
-
-// =========================================================================
-//   CLASS     : BasicProactor
 //   METHOD    : wakeup
 // =========================================================================
 template <typename IoPolicy>
-int join::BasicProactor<IoPolicy>::wakeup () noexcept
+void join::BasicProactor<IoPolicy>::wakeup () noexcept
 {
     if constexpr (is_default_v<IoPolicy>)
     {
@@ -487,7 +443,7 @@ int join::BasicProactor<IoPolicy>::wakeup () noexcept
         WakeupState state = _wakeupState.load (std::memory_order_relaxed);
         if (state != WakeupState::Sleeping)
         {
-            return 0;
+            return;
         }
 
         if (_wakeupState.compare_exchange_strong (state, WakeupState::Waking, std::memory_order_seq_cst))
@@ -499,8 +455,6 @@ int join::BasicProactor<IoPolicy>::wakeup () noexcept
             }
         }
     }
-
-    return 0;
 }
 
 // =========================================================================
