@@ -132,7 +132,7 @@ namespace join
          * @return 0 on success, -1 on failure.
          */
         template <class Callable>
-        static int call (Callable* fn) noexcept
+        static int call (Callable* fn)
         {
             if (JOIN_UNLIKELY ((fn == nullptr) || !*fn))
             {
