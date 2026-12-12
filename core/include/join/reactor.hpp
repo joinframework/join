@@ -37,6 +37,7 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
+#include <array>
 
 // C.
 #include <sys/epoll.h>
@@ -462,6 +463,41 @@ namespace join
          * @param event epoll event.
          */
         void dispatchEvent (const epoll_event& event);
+
+        /**
+         * @brief wait for events once and visit them.
+         * @param timeout wait timeout, nullptr to wait indefinitely.
+         * @param visit event visitor.
+         */
+        template <typename Visitor>
+        void poll (const timespec* timeout, Visitor&& visit)
+        {
+            std::array<epoll_event, _maxEvents> events;
+
+            int eventCount = epoll_pwait2 (_epoll, events.data (), events.size (), timeout, nullptr);
+
+            _dispatched = events.data ();
+            _dispatchedCount = eventCount;
+
+            for (int i = 0; i < eventCount; ++i)
+            {
+                if (JOIN_UNLIKELY (events[i].data.ptr == &_wakeup))
+                {
+                    readCommands ();
+                }
+            }
+
+            for (int i = 0; i < eventCount; ++i)
+            {
+                if (JOIN_LIKELY (events[i].data.ptr != &_wakeup))
+                {
+                    visit (events[i]);
+                }
+            }
+
+            _dispatched = nullptr;
+            _dispatchedCount = 0;
+        }
 
         /**
          * @brief main event loop running in dispatcher thread.
