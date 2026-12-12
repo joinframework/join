@@ -82,7 +82,7 @@ inline void join::BasicProactor::stop (bool sync) noexcept
         return;
     }
 
-    writeCommand ({CommandType::Stop, nullptr, true, nullptr, nullptr, nullptr});
+    writeCommand ({CommandType::Stop, nullptr, true, nullptr, nullptr, nullptr}, false);
 
     if (JOIN_LIKELY (sync))
     {
@@ -324,15 +324,10 @@ inline join::BasicProactor::Wheel& join::BasicProactor::wheel () noexcept
 
 // =========================================================================
 //   CLASS     : BasicProactor
-//   METHOD    : writeCommand
+//   METHOD    : wakeup
 // =========================================================================
-inline int join::BasicProactor::writeCommand (const Command& cmd) noexcept
+inline int join::BasicProactor::wakeup () noexcept
 {
-    if (JOIN_UNLIKELY (_commands.push (cmd) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
     // pairs with the fence in the event loop: an acquire load would let the push above be
     // reordered after it, the loop would sleep and the wakeup would be lost.
     std::atomic_thread_fence (std::memory_order_seq_cst);

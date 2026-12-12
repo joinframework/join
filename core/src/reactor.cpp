@@ -114,36 +114,7 @@ int Reactor::addHandler (int fd, EventHandler* handler, bool wantRead, bool want
         return registerHandler (fd, handler, events);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_LIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Add, fd, events, handler, pdone, perrc, nullptr}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_LIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Add, fd, events, handler, nullptr, nullptr, nullptr}, sync);
 }
 
 // =========================================================================
@@ -157,36 +128,7 @@ int Reactor::delHandler (EventHandler* handler, bool sync) noexcept
         return unregisterHandler (handler);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_LIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Del, -1, 0, handler, pdone, perrc, nullptr}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_LIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Del, -1, 0, handler, nullptr, nullptr, nullptr}, sync);
 }
 
 // =========================================================================
@@ -200,36 +142,7 @@ int Reactor::invoke (InvokeHandler* fn, bool sync) noexcept
         return invokeFunction (fn);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_LIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Invoke, -1, 0, nullptr, pdone, perrc, fn}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_LIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Invoke, -1, 0, nullptr, nullptr, nullptr, fn}, sync);
 }
 
 // =========================================================================
@@ -266,7 +179,7 @@ void Reactor::stop (bool sync) noexcept
         return;
     }
 
-    writeCommand ({CommandType::Stop, -1, 0, nullptr, nullptr, nullptr, nullptr});
+    writeCommand ({CommandType::Stop, -1, 0, nullptr, nullptr, nullptr, nullptr}, false);
 
     if (JOIN_LIKELY (sync))
     {
@@ -450,14 +363,43 @@ int Reactor::invokeFunction (InvokeHandler* fn) noexcept
 //   CLASS     : Reactor
 //   METHOD    : writeCommand
 // =========================================================================
-int Reactor::writeCommand (const Command& cmd) noexcept
+int Reactor::writeCommand (Command&& cmd, bool sync) noexcept
 {
-    if (_commands.push (cmd) == -1)
+    std::atomic<bool> done{false};
+    std::error_code errc;
+
+    if (sync)
+    {
+        cmd.done = &done;
+        cmd.errc = &errc;
+    }
+
+    if (JOIN_UNLIKELY (_commands.push (cmd) == -1))
     {
         return -1;  // LCOV_EXCL_LINE
     }
 
-    return wakeup ();
+    if (JOIN_UNLIKELY (wakeup () == -1))
+    {
+        return -1;  // LCOV_EXCL_LINE
+    }
+
+    if (sync)
+    {
+        Backoff backoff;
+        while (!done.load (std::memory_order_acquire))
+        {
+            backoff ();
+        }
+
+        if (JOIN_UNLIKELY (errc))
+        {
+            lastError = errc;
+            return -1;
+        }
+    }
+
+    return 0;
 }
 
 // =========================================================================

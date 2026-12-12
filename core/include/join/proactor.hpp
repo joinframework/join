@@ -531,17 +531,16 @@ private:
     /**
      * @brief write command to queue and wake dispatcher.
      * @param cmd command to write.
+     * @param sync wait for completion if true.
      * @return 0 on success, -1 on failure.
      */
-    int writeCommand (const Command& cmd) noexcept;
+    int writeCommand (Command&& cmd, bool sync) noexcept;
 
-#ifdef JOIN_HAS_IO_URING
     /**
      * @brief wake the event loop up if it is asleep.
      * @return 0 on success, -1 on failure.
      */
     int wakeup () noexcept;
-#endif
 
     /**
      * @brief read and process all pending commands from queue.
@@ -813,36 +812,7 @@ inline int join::BasicProactor::submit (IoOperation& op, TimePoint deadline, boo
         return submitOperation (op, flush, deadline);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_UNLIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Submit, &op, flush, pdone, perrc, nullptr, deadline}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_UNLIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Submit, &op, flush, nullptr, nullptr, nullptr, deadline}, sync);
 }
 
 // =========================================================================
@@ -861,36 +831,7 @@ inline int join::BasicProactor::cancel (IoOperation& op, bool flush, bool sync) 
         return cancelOperation (op, flush);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
-
-    if (JOIN_UNLIKELY (sync))
-    {
-        pdone = &done;
-        perrc = &errc;
-    }
-
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Cancel, &op, flush, pdone, perrc, nullptr}) == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
-
-    if (JOIN_UNLIKELY (sync))
-    {
-        Backoff backoff;
-        while (!done.load (std::memory_order_acquire))
-        {
-            backoff ();
-        }
-
-        if (JOIN_UNLIKELY (errc))
-        {
-            lastError = errc;
-            return -1;
-        }
-    }
-
-    return 0;
+    return writeCommand ({CommandType::Cancel, &op, flush, nullptr, nullptr, nullptr}, sync);
 }
 
 // =========================================================================
@@ -909,21 +850,40 @@ inline int join::BasicProactor::invoke (InvokeHandler* fn, bool sync) noexcept
         return invokeFunction (fn);
     }
 
-    std::atomic<bool> done{false}, *pdone = nullptr;
-    std::error_code errc, *perrc = nullptr;
+    return writeCommand ({CommandType::Invoke, nullptr, false, nullptr, nullptr, fn}, sync);
+}
 
-    if (JOIN_LIKELY (sync))
+// =========================================================================
+//   CLASS     : BasicProactor
+//   METHOD    : writeCommand
+// =========================================================================
+#ifdef JOIN_HAS_IO_URING
+template <typename IoPolicy>
+int join::BasicProactor<IoPolicy>::writeCommand (Command&& cmd, bool sync) noexcept
+#else
+inline int join::BasicProactor::writeCommand (Command&& cmd, bool sync) noexcept
+#endif
+{
+    std::atomic<bool> done{false};
+    std::error_code errc;
+
+    if (sync)
     {
-        pdone = &done;
-        perrc = &errc;
+        cmd.done = &done;
+        cmd.errc = &errc;
     }
 
-    if (JOIN_UNLIKELY (writeCommand ({CommandType::Invoke, nullptr, false, pdone, perrc, fn}) == -1))
+    if (JOIN_UNLIKELY (_commands.push (cmd) == -1))
     {
         return -1;  // LCOV_EXCL_LINE
     }
 
-    if (JOIN_LIKELY (sync))
+    if (JOIN_UNLIKELY (wakeup () == -1))
+    {
+        return -1;  // LCOV_EXCL_LINE
+    }
+
+    if (sync)
     {
         Backoff backoff;
         while (!done.load (std::memory_order_acquire))
