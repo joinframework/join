@@ -379,10 +379,7 @@ int Reactor::writeCommand (Command&& cmd, bool sync) noexcept
         return -1;  // LCOV_EXCL_LINE
     }
 
-    if (JOIN_UNLIKELY (wakeup () == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
+    wakeup ();
 
     if (sync)
     {
@@ -406,23 +403,18 @@ int Reactor::writeCommand (Command&& cmd, bool sync) noexcept
 //   CLASS     : Reactor
 //   METHOD    : wakeup
 // =========================================================================
-int Reactor::wakeup () noexcept
+void Reactor::wakeup () noexcept
 {
     if (_notified.exchange (true))
     {
-        return 0;
+        return;
     }
 
     uint64_t value = 1;
     if (JOIN_UNLIKELY (::write (_wakeup, &value, sizeof (uint64_t)) == -1))
     {
-        // LCOV_EXCL_START
-        _notified.store (false);
-        return -1;
-        // LCOV_EXCL_STOP
+        _notified.store (false);  // LCOV_EXCL_LINE
     }
-
-    return 0;
 }
 
 // =========================================================================

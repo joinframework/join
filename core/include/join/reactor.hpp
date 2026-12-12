@@ -225,7 +225,9 @@ namespace join
                     return -1;
                 }
 
-                return _reactor.wakeup ();
+                _reactor.wakeup ();
+
+                return 0;
             }
 
         private:
@@ -450,9 +452,8 @@ namespace join
 
         /**
          * @brief wake the event loop up, coalesced with the pending wake ups.
-         * @return 0 on success, -1 on failure.
          */
-        int wakeup () noexcept;
+        void wakeup () noexcept;
 
         /**
          * @brief process a single command.
