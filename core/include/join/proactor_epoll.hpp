@@ -326,7 +326,7 @@ inline join::BasicProactor::Wheel& join::BasicProactor::wheel () noexcept
 //   CLASS     : BasicProactor
 //   METHOD    : wakeup
 // =========================================================================
-inline int join::BasicProactor::wakeup () noexcept
+inline void join::BasicProactor::wakeup () noexcept
 {
     // pairs with the fence in the event loop: an acquire load would let the push above be
     // reordered after it, the loop would sleep and the wakeup would be lost.
@@ -335,7 +335,7 @@ inline int join::BasicProactor::wakeup () noexcept
     WakeupState state = _wakeupState.load (std::memory_order_relaxed);
     if (state != WakeupState::Sleeping)
     {
-        return 0;
+        return;
     }
 
     if (_wakeupState.compare_exchange_strong (state, WakeupState::Waking, std::memory_order_seq_cst))
@@ -346,8 +346,6 @@ inline int join::BasicProactor::wakeup () noexcept
             _wakeupState.store (WakeupState::Sleeping, std::memory_order_seq_cst);  // LCOV_EXCL_LINE
         }
     }
-
-    return 0;
 }
 
 // =========================================================================

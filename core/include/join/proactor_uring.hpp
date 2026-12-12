@@ -432,7 +432,7 @@ typename join::BasicProactor<IoPolicy>::FixedBuffer& join::BasicProactor<IoPolic
 //   METHOD    : wakeup
 // =========================================================================
 template <typename IoPolicy>
-int join::BasicProactor<IoPolicy>::wakeup () noexcept
+void join::BasicProactor<IoPolicy>::wakeup () noexcept
 {
     if constexpr (is_default_v<IoPolicy>)
     {
@@ -443,7 +443,7 @@ int join::BasicProactor<IoPolicy>::wakeup () noexcept
         WakeupState state = _wakeupState.load (std::memory_order_relaxed);
         if (state != WakeupState::Sleeping)
         {
-            return 0;
+            return;
         }
 
         if (_wakeupState.compare_exchange_strong (state, WakeupState::Waking, std::memory_order_seq_cst))
@@ -455,8 +455,6 @@ int join::BasicProactor<IoPolicy>::wakeup () noexcept
             }
         }
     }
-
-    return 0;
 }
 
 // =========================================================================

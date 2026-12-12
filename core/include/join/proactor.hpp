@@ -232,7 +232,9 @@ private:
                 return -1;
             }
 
-            return _proactor.wakeup ();
+            _proactor.wakeup ();
+
+            return 0;
         }
 
     private:
@@ -538,9 +540,8 @@ private:
 
     /**
      * @brief wake the event loop up if it is asleep.
-     * @return 0 on success, -1 on failure.
      */
-    int wakeup () noexcept;
+    void wakeup () noexcept;
 
     /**
      * @brief read and process all pending commands from queue.
@@ -878,10 +879,7 @@ inline int join::BasicProactor::writeCommand (Command&& cmd, bool sync) noexcept
         return -1;  // LCOV_EXCL_LINE
     }
 
-    if (JOIN_UNLIKELY (wakeup () == -1))
-    {
-        return -1;  // LCOV_EXCL_LINE
-    }
+    wakeup ();
 
     if (sync)
     {
