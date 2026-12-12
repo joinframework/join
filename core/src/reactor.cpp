@@ -95,20 +95,8 @@ Reactor::~Reactor () noexcept
 //   CLASS     : Reactor
 //   METHOD    : addHandler
 // =========================================================================
-int Reactor::addHandler (int fd, EventHandler* handler, bool wantRead, bool wantWrite, bool sync) noexcept
+int Reactor::addHandler (int fd, EventHandler* handler, uint32_t events, bool sync) noexcept
 {
-    uint32_t events = 0;
-
-    if (wantRead)
-    {
-        events |= EPOLLIN | EPOLLRDHUP;
-    }
-
-    if (wantWrite)
-    {
-        events |= EPOLLOUT;
-    }
-
     if (isReactorThread ())
     {
         return registerHandler (fd, handler, events);

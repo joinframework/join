@@ -108,7 +108,7 @@ protected:
     virtual void onClose (int fd) override
     {
         ReactorThread::reactor ().delHandler (this);
-        ReactorThread::reactor ().addHandler (handle (), this, true, false);
+        ReactorThread::reactor ().addHandler (handle (), this);
         ReactorThread::reactor ().delHandler (this);
         _server.close ();
 
@@ -128,7 +128,7 @@ protected:
     virtual void onError (int fd) override
     {
         ReactorThread::reactor ().delHandler (this);
-        ReactorThread::reactor ().addHandler (handle (), this, true, false);
+        ReactorThread::reactor ().addHandler (handle (), this);
         ReactorThread::reactor ().delHandler (this);
         _server.close ();
 
@@ -199,11 +199,11 @@ TEST_F (ReactorTest, addWriteHandler)
     });
 
     // test invalid handler.
-    ASSERT_EQ (reactor.addHandler (handle (), nullptr, false, true), -1);
+    ASSERT_EQ (reactor.addHandler (handle (), nullptr, EPOLLOUT), -1);
     ASSERT_EQ (join::lastError, Errc::InvalidParam);
 
     // test invalid handle.
-    ASSERT_EQ (reactor.addHandler (handle (), this, false, true), -1);
+    ASSERT_EQ (reactor.addHandler (handle (), this, EPOLLOUT), -1);
     ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
 
     // connect sockets.
@@ -215,14 +215,14 @@ TEST_F (ReactorTest, addWriteHandler)
     ASSERT_TRUE ((_server = _acceptor.accept ()).connected ()) << join::lastError.message ();
 
     // test invalid event.
-    ASSERT_EQ (reactor.addHandler (handle (), this, false, false), -1);
+    ASSERT_EQ (reactor.addHandler (handle (), this, 0), -1);
     ASSERT_EQ (join::lastError, Errc::InvalidParam);
 
     // add write handler.
-    ASSERT_EQ (reactor.addHandler (handle (), this, false, true), 0) << join::lastError.message ();
+    ASSERT_EQ (reactor.addHandler (handle (), this, EPOLLOUT), 0) << join::lastError.message ();
 
     // test already in use.
-    ASSERT_EQ (reactor.addHandler (handle (), this, true, false), 0) << join::lastError.message ();
+    ASSERT_EQ (reactor.addHandler (handle (), this), 0) << join::lastError.message ();
 
     // delete handler.
     ASSERT_EQ (reactor.delHandler (this), 0) << join::lastError.message ();
@@ -242,11 +242,11 @@ TEST_F (ReactorTest, addReadHandler)
     });
 
     // test invalid handler.
-    ASSERT_EQ (reactor.addHandler (handle (), nullptr, true, false), -1);
+    ASSERT_EQ (reactor.addHandler (handle (), nullptr), -1);
     ASSERT_EQ (join::lastError, Errc::InvalidParam);
 
     // test invalid handle.
-    ASSERT_EQ (reactor.addHandler (handle (), this, true, false), -1);
+    ASSERT_EQ (reactor.addHandler (handle (), this), -1);
     ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
 
     // connect socket.
@@ -258,17 +258,17 @@ TEST_F (ReactorTest, addReadHandler)
     ASSERT_TRUE ((_server = _acceptor.accept ()).connected ()) << join::lastError.message ();
 
     // test invalid event.
-    ASSERT_EQ (reactor.addHandler (handle (), this, false, false), -1);
+    ASSERT_EQ (reactor.addHandler (handle (), this, 0), -1);
     ASSERT_EQ (join::lastError, Errc::InvalidParam);
 
     // add read handler.
-    ASSERT_EQ (reactor.addHandler (handle (), this, true, false), 0) << join::lastError.message ();
+    ASSERT_EQ (reactor.addHandler (handle (), this), 0) << join::lastError.message ();
 
     // test already in use.
-    ASSERT_EQ (reactor.addHandler (handle (), this, false, true), 0) << join::lastError.message ();
+    ASSERT_EQ (reactor.addHandler (handle (), this, EPOLLOUT), 0) << join::lastError.message ();
 
     // test another handle.
-    ASSERT_EQ (reactor.addHandler (_client.handle (), this, true, false), -1);
+    ASSERT_EQ (reactor.addHandler (_client.handle (), this), -1);
     ASSERT_EQ (join::lastError, Errc::InUse);
 
     // delete handler
@@ -305,7 +305,7 @@ TEST_F (ReactorTest, delHandler)
     ASSERT_TRUE ((_server = _acceptor.accept ()).connected ()) << join::lastError.message ();
 
     // add handler.
-    ASSERT_EQ (reactor.addHandler (handle (), this, true, false), 0) << join::lastError.message ();
+    ASSERT_EQ (reactor.addHandler (handle (), this), 0) << join::lastError.message ();
 
     // delete handler
     ASSERT_EQ (reactor.delHandler (this), 0) << join::lastError.message ();
@@ -464,7 +464,7 @@ TEST_F (ReactorTest, onReadable)
     ASSERT_GT (ReactorThread::handle (), 0) << join::lastError.message ();
 
     // add read handler.
-    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this, true, false), 0) << join::lastError.message ();
+    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this), 0) << join::lastError.message ();
 
     // write random data.
     ASSERT_EQ (_client.writeExactly ("onReadable", strlen ("onReadable"), _timeout), 0) << join::lastError.message ();
@@ -507,7 +507,7 @@ TEST_F (ReactorTest, onWriteable)
     ASSERT_GT (ReactorThread::handle (), 0) << join::lastError.message ();
 
     // add write handler.
-    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this, false, true), 0) << join::lastError.message ();
+    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this, EPOLLOUT), 0) << join::lastError.message ();
 
     // wait for the onWriteable notification.
     {
@@ -547,7 +547,7 @@ TEST_F (ReactorTest, onClose)
     ASSERT_GT (ReactorThread::handle (), 0) << join::lastError.message ();
 
     // add handler.
-    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this, true, false), 0) << join::lastError.message ();
+    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this), 0) << join::lastError.message ();
 
     // close immediately.
     _client.close ();
@@ -587,7 +587,7 @@ TEST_F (ReactorTest, onError)
     ASSERT_GT (ReactorThread::handle (), 0) << join::lastError.message ();
 
     // add handler.
-    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this, true, false), 0) << join::lastError.message ();
+    ASSERT_EQ (ReactorThread::reactor ().addHandler (handle (), this), 0) << join::lastError.message ();
 
     // reset connection.
     struct linger sl{.l_onoff = 1, .l_linger = 0};

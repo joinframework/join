@@ -97,16 +97,21 @@ namespace join
             if (JOIN_UNLIKELY (revents & EPOLLERR))
             {
                 onError (fd);
+                return;
             }
-            else if (JOIN_UNLIKELY (revents & (EPOLLRDHUP | EPOLLHUP)))
+
+            if (JOIN_UNLIKELY (revents & (EPOLLRDHUP | EPOLLHUP)))
             {
                 onClose (fd);
+                return;
             }
-            else if (JOIN_LIKELY (revents & EPOLLIN))
+
+            if (revents & EPOLLIN)
             {
                 onReadable (fd);
             }
-            else if (revents & EPOLLOUT)
+
+            if (revents & EPOLLOUT)
             {
                 onWriteable (fd);
             }
@@ -318,12 +323,11 @@ namespace join
          * @brief add handler to reactor.
          * @param fd file descriptor.
          * @param handler handler pointer.
-         * @param wantRead subscribe to read events.
-         * @param wantWrite subscribe to write events.
+         * @param events epoll event mask.
          * @param sync wait for operation completion if true.
          * @return 0 on success, -1 on failure.
          */
-        int addHandler (int fd, EventHandler* handler, bool wantRead = true, bool wantWrite = false,
+        int addHandler (int fd, EventHandler* handler, uint32_t events = EPOLLIN | EPOLLRDHUP,
                         bool sync = true) noexcept;
 
         /**
