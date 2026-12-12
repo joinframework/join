@@ -197,7 +197,7 @@ int Reactor::invoke (InvokeHandler* fn, bool sync) noexcept
 {
     if (isReactorThread ())
     {
-        return invokeFunction (fn);
+        return Invoker::call (fn);
     }
 
     std::atomic<bool> done{false}, *pdone = nullptr;
@@ -431,23 +431,6 @@ int Reactor::unregisterHandler (EventHandler* handler) noexcept
 
 // =========================================================================
 //   CLASS     : Reactor
-//   METHOD    : invokeFunction
-// =========================================================================
-int Reactor::invokeFunction (InvokeHandler* fn) noexcept
-{
-    if (JOIN_UNLIKELY ((fn == nullptr) || !*fn))
-    {
-        lastError = make_error_code (Errc::InvalidParam);
-        return -1;
-    }
-
-    (*fn) ();
-
-    return 0;
-}
-
-// =========================================================================
-//   CLASS     : Reactor
 //   METHOD    : writeCommand
 // =========================================================================
 int Reactor::writeCommand (const Command& cmd) noexcept
@@ -502,7 +485,7 @@ void Reactor::processCommand (const Command& cmd) noexcept
             break;
 
         case CommandType::Invoke:
-            err = invokeFunction (cmd.fn);
+            err = Invoker::call (cmd.fn);
             break;
 
         case CommandType::Stop:
