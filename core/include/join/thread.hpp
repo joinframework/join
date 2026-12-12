@@ -26,6 +26,7 @@
 #define JOIN_CORE_THREAD_HPP
 
 // libjoin.
+#include <join/error.hpp>
 #include <join/utils.hpp>
 
 // C++.
@@ -124,6 +125,25 @@ namespace join
          * @brief destoyer.
          */
         ~Invoker () = default;
+
+        /**
+         * @brief call a function on the calling thread.
+         * @param fn function to call.
+         * @return 0 on success, -1 on failure.
+         */
+        template <class Callable>
+        static int call (Callable* fn)
+        {
+            if (JOIN_UNLIKELY ((fn == nullptr) || !*fn))
+            {
+                lastError = make_error_code (Errc::InvalidParam);
+                return -1;
+            }
+
+            (*fn) ();
+
+            return 0;
+        }
 
     private:
         /**

@@ -139,7 +139,7 @@ int Reactor::invoke (InvokeHandler* fn, bool sync) noexcept
 {
     if (isReactorThread ())
     {
-        return invokeFunction (fn);
+        return Invoker::call (fn);
     }
 
     return writeCommand ({CommandType::Invoke, -1, 0, nullptr, nullptr, nullptr, fn}, sync);
@@ -344,23 +344,6 @@ int Reactor::unregisterHandler (EventHandler* handler) noexcept
 
 // =========================================================================
 //   CLASS     : Reactor
-//   METHOD    : invokeFunction
-// =========================================================================
-int Reactor::invokeFunction (InvokeHandler* fn) noexcept
-{
-    if (JOIN_UNLIKELY ((fn == nullptr) || !*fn))
-    {
-        lastError = make_error_code (Errc::InvalidParam);
-        return -1;
-    }
-
-    (*fn) ();
-
-    return 0;
-}
-
-// =========================================================================
-//   CLASS     : Reactor
 //   METHOD    : writeCommand
 // =========================================================================
 int Reactor::writeCommand (Command&& cmd, bool sync) noexcept
@@ -436,7 +419,7 @@ void Reactor::processCommand (const Command& cmd) noexcept
             break;
 
         case CommandType::Invoke:
-            err = invokeFunction (cmd.fn);
+            err = Invoker::call (cmd.fn);
             break;
 
         case CommandType::Stop:
@@ -491,8 +474,6 @@ void Reactor::dispatchEvent (const epoll_event& event)
 // =========================================================================
 void Reactor::eventLoop ()
 {
-    std::array<epoll_event, _maxEvents> events;
-
     for (;;)
     {
         WheelPolicy::advance (_wheel);
@@ -503,30 +484,9 @@ void Reactor::eventLoop ()
         }
 
         timespec ts;
-        int eventCount =
-            epoll_pwait2 (_epoll, events.data (), events.size (), WheelPolicy::timeout (_wheel, ts), nullptr);
-
-        _dispatched = events.data ();
-        _dispatchedCount = eventCount;
-
-        for (int i = 0; i < eventCount; ++i)
-        {
-            if (JOIN_UNLIKELY (events[i].data.ptr == &_wakeup))
-            {
-                readCommands ();
-            }
-        }
-
-        for (int i = 0; i < eventCount; ++i)
-        {
-            if (JOIN_LIKELY (events[i].data.ptr != &_wakeup))
-            {
-                dispatchEvent (events[i]);
-            }
-        }
-
-        _dispatched = nullptr;
-        _dispatchedCount = 0;
+        poll (WheelPolicy::timeout (_wheel, ts), [this] (const epoll_event& event) {
+            dispatchEvent (event);
+        });
     }
 }
 

@@ -389,7 +389,7 @@ inline void join::BasicProactor::processCommand (const Command& cmd) noexcept
             break;
 
         case CommandType::Invoke:
-            err = invokeFunction (cmd.fn);
+            err = Invoker::call (cmd.fn);
             break;
 
         case CommandType::Stop:
