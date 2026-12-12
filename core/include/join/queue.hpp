@@ -86,9 +86,6 @@ namespace join
 
         /// stored element data.
         Type data;
-
-        /// padding to prevent false sharing.
-        char _padding[(64 - ((sizeof (std::atomic_uint64_t) + sizeof (Type)) % 64)) % 64];
     };
 
     /**
@@ -807,21 +804,19 @@ namespace join
 
             auto& sync = segment->_sync;
             uint64_t tail = sync._tail.load (std::memory_order_relaxed);
-            uint64_t head = sync._head.load (std::memory_order_acquire);
-            uint64_t toRead = std::min (static_cast<uint64_t> (size), head - tail);
             uint64_t popped = 0;
 
-            for (uint64_t i = 0; i < toRead; ++i)
+            while (popped < size)
             {
-                auto* slot = &segment->_elements[(tail + i) & mask];
+                auto* slot = &segment->_elements[(tail + popped) & mask];
 
-                if (JOIN_UNLIKELY (slot->_seq.load (std::memory_order_acquire) != tail + i + 1))
+                if (slot->_seq.load (std::memory_order_acquire) != (tail + popped + 1))
                 {
                     break;
                 }
 
-                elements[i] = slot->data;
-                slot->_seq.store (tail + i + capacity, std::memory_order_release);
+                elements[popped] = slot->data;
+                slot->_seq.store (tail + popped + capacity, std::memory_order_release);
                 ++popped;
             }
 
@@ -986,17 +981,8 @@ namespace join
 
             for (;;)
             {
-                uint64_t head = sync._head.load (std::memory_order_acquire);
-                uint64_t toRead = std::min (static_cast<uint64_t> (size), head - tail);
-
-                if (JOIN_UNLIKELY (toRead == 0))
-                {
-                    lastError = make_error_code (Errc::TemporaryError);
-                    return -1;
-                }
-
                 uint64_t ready = 0;
-                for (; ready < toRead; ++ready)
+                for (; ready < size; ++ready)
                 {
                     auto* slot = &segment->_elements[(tail + ready) & mask];
                     if (JOIN_UNLIKELY (slot->_seq.load (std::memory_order_acquire) != tail + ready + 1))
