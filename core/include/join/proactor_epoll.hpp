@@ -38,7 +38,7 @@ inline join::BasicProactor::BasicProactor ()
         throw std::system_error (errno, std::system_category (), "eventfd failed");  // LCOV_EXCL_LINE
     }
 
-    _reactor.addHandler (_wakeup.handle (), this, true, false, false);
+    _reactor.addHandler (_wakeup.handle (), this, EPOLLIN | EPOLLRDHUP, false);
 }
 
 // =========================================================================
@@ -522,7 +522,19 @@ inline int join::BasicProactor::submitOperation (IoOperation& op, [[maybe_unused
         descriptor._proactor = this;
     }
 
-    int err = _reactor.addHandler (fd, &descriptor, descriptor._readOps != nullptr, descriptor._writeOps != nullptr);
+    uint32_t events = 0;
+
+    if (descriptor._readOps != nullptr)
+    {
+        events |= EPOLLIN | EPOLLRDHUP;
+    }
+
+    if (descriptor._writeOps != nullptr)
+    {
+        events |= EPOLLOUT;
+    }
+
+    int err = _reactor.addHandler (fd, &descriptor, events);
     if (JOIN_UNLIKELY (err == -1))
     {
         descriptor.dequeue (op);
@@ -600,7 +612,19 @@ inline int join::BasicProactor::cancelOperation (IoOperation& op, [[maybe_unused
     }
     else if (descriptor.back (op) == nullptr)
     {
-        ret = _reactor.addHandler (fd, &descriptor, descriptor._readOps != nullptr, descriptor._writeOps != nullptr);
+        uint32_t events = 0;
+
+        if (descriptor._readOps != nullptr)
+        {
+            events |= EPOLLIN | EPOLLRDHUP;
+        }
+
+        if (descriptor._writeOps != nullptr)
+        {
+            events |= EPOLLOUT;
+        }
+
+        ret = _reactor.addHandler (fd, &descriptor, events);
     }
 
     dispatchOperation (op, -ECANCELED, true);
@@ -659,7 +683,19 @@ inline void join::BasicProactor::endOperation (IoOperation& op, int result, bool
         }
         else if (descriptor.back (op) == nullptr)
         {
-            _reactor.addHandler (fd, &descriptor, descriptor._readOps != nullptr, descriptor._writeOps != nullptr);
+            uint32_t events = 0;
+
+            if (descriptor._readOps != nullptr)
+            {
+                events |= EPOLLIN | EPOLLRDHUP;
+            }
+
+            if (descriptor._writeOps != nullptr)
+            {
+                events |= EPOLLOUT;
+            }
+
+            _reactor.addHandler (fd, &descriptor, events);
         }
     }
 
