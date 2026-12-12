@@ -70,10 +70,7 @@ void* Invoker::_routine (void* context)
 // =========================================================================
 void* Invoker::routine ()
 {
-    if (_func)
-    {
-        _func ();
-    }
+    call (&_func);
 
     _done.store (true, std::memory_order_release);
 

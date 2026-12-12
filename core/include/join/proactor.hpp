@@ -598,13 +598,6 @@ private:
     void cancelAllOperations (bool flush) noexcept;
 
     /**
-     * @brief invoke function.
-     * @param fn function to invoke.
-     * @return 0 on success, -1 on failure.
-     */
-    int invokeFunction (InvokeHandler* fn) noexcept;
-
-    /**
      * @brief invoke completion callback.
      * @param op operation to dispatch.
      * @param result negative errno or bytes-transferred result.
@@ -906,7 +899,7 @@ inline int join::BasicProactor::invoke (InvokeHandler* fn, bool sync) noexcept
 {
     if (isProactorThread ())
     {
-        return invokeFunction (fn);
+        return Invoker::call (fn);
     }
 
     std::atomic<bool> done{false}, *pdone = nullptr;
@@ -988,28 +981,6 @@ inline void join::BasicProactor::resume (IoOperation& op, CompletionHandler& han
     op.handler = &handler;
     IoOperation::State expected = IoOperation::State::Suspended;
     op.state.compare_exchange_strong (expected, op.resume, std::memory_order_release, std::memory_order_relaxed);
-}
-
-// =========================================================================
-//   CLASS     : BasicProactor
-//   METHOD    : invokeFunction
-// =========================================================================
-#ifdef JOIN_HAS_IO_URING
-template <typename IoPolicy>
-int join::BasicProactor<IoPolicy>::invokeFunction (InvokeHandler* fn) noexcept
-#else
-inline int join::BasicProactor::invokeFunction (InvokeHandler* fn) noexcept
-#endif
-{
-    if (JOIN_UNLIKELY ((fn == nullptr) || !*fn))
-    {
-        lastError = make_error_code (Errc::InvalidParam);
-        return -1;
-    }
-
-    (*fn) ();
-
-    return 0;
 }
 
 // =========================================================================

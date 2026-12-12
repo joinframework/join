@@ -434,13 +434,6 @@ namespace join
         int unregisterHandler (EventHandler* handler) noexcept;
 
         /**
-         * @brief invoke function.
-         * @param fn function to invoke.
-         * @return 0 on success, -1 on failure.
-         */
-        int invokeFunction (InvokeHandler* fn) noexcept;
-
-        /**
          * @brief write command to queue and wake dispatcher.
          * @param cmd command to write.
          * @return 0 on success, -1 on failure.
