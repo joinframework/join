@@ -94,6 +94,8 @@ join::BasicProactor<IoPolicy>::~BasicProactor () noexcept
         _fixedBuffer.detach ();
     }
 
+    _bufferRings.clear ();
+
     io_uring_queue_exit (&_ring);
 
     if (_wakeup.handle () != -1)
