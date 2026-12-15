@@ -206,12 +206,12 @@ namespace join
          * @param buf destination buffer.
          * @param len number of bytes to read.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
          * @param offset file offset, -1 for the current position.
+         * @param linked link this SQE to the next one (io_uring only).
          * @return initialized IoOperation.
          */
         static IoOperation makeRead (IoDescriptor& descriptor, void* buf, size_t len, CompletionHandler* handler,
-                                     bool linked = false, int64_t offset = -1) noexcept;
+                                     int64_t offset = -1, bool linked = false) noexcept;
 
         /**
          * @brief build a regular write operation.
@@ -219,12 +219,12 @@ namespace join
          * @param buf source buffer.
          * @param len number of bytes to write.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
          * @param offset file offset, -1 for the current position.
+         * @param linked link this SQE to the next one (io_uring only).
          * @return initialized IoOperation.
          */
         static IoOperation makeWrite (IoDescriptor& descriptor, const void* buf, size_t len, CompletionHandler* handler,
-                                      bool linked = false, int64_t offset = -1) noexcept;
+                                      int64_t offset = -1, bool linked = false) noexcept;
 
         /**
          * @brief build a file synchronization operation.
