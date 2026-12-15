@@ -1149,6 +1149,25 @@ TEST_F (SqpollProactorTest, registerBufferRing)
 
     proactor.stop ();
     th.join ();
+
+    LocalMem::SlabAllocator<4, 256> kept;
+
+    {
+        SqpollProactor scoped;
+        Thread runner ([&scoped] () {
+            scoped.run ();
+        });
+        while (!scoped.isRunning ())
+        {
+        }
+
+        ASSERT_EQ (scoped.registerBufferRing (0, kept), 0) << join::lastError.message ();
+
+        scoped.stop ();
+        runner.join ();
+    }
+
+    ASSERT_NE (kept.tryAllocate (256), nullptr);
 }
 
 /**
