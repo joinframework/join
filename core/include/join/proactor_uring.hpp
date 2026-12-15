@@ -759,6 +759,14 @@ io_uring_sqe* join::BasicProactor<IoPolicy>::getSqe () noexcept
     if (JOIN_UNLIKELY (sqe == nullptr))
     {
         io_uring_submit (&_ring);
+        if constexpr (has_sqpoll_v<IoPolicy>)
+        {
+            Backoff backoff;
+            while (io_uring_sq_space_left (&_ring) == 0)
+            {
+                backoff ();
+            }
+        }
         sqe = io_uring_get_sqe (&_ring);
     }
 
