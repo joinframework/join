@@ -163,7 +163,7 @@ IoOperation IoOperation::makeConnect (IoDescriptor& descriptor, const sockaddr* 
 //   METHOD    : makeRead
 // =========================================================================
 IoOperation IoOperation::makeRead (IoDescriptor& descriptor, void* buf, size_t len, CompletionHandler* handler,
-                                   bool linked, int64_t offset) noexcept
+                                   int64_t offset, bool linked) noexcept
 {
     IoOperation op;
     op.code = static_cast<uint8_t> (IoOperation::Opcode::Read);
@@ -181,7 +181,7 @@ IoOperation IoOperation::makeRead (IoDescriptor& descriptor, void* buf, size_t l
 //   METHOD    : makeWrite
 // =========================================================================
 IoOperation IoOperation::makeWrite (IoDescriptor& descriptor, const void* buf, size_t len, CompletionHandler* handler,
-                                    bool linked, int64_t offset) noexcept
+                                    int64_t offset, bool linked) noexcept
 {
     IoOperation op;
     op.code = static_cast<uint8_t> (IoOperation::Opcode::Write);

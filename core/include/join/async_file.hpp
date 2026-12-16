@@ -324,7 +324,7 @@ namespace join
             }
 
             read->readHandler = std::move (handler);
-            read->op = IoOperation::makeRead (_descriptor, data, maxSize, this, false, static_cast<int64_t> (offset));
+            read->op = IoOperation::makeRead (_descriptor, data, maxSize, this, static_cast<int64_t> (offset));
             read->op.state.store (IoOperation::State::Submitted, std::memory_order_release);
 
             if (JOIN_UNLIKELY (submitOperation (read->op, flush) == -1))
@@ -370,7 +370,7 @@ namespace join
             }
 
             write->writeHandler = std::move (handler);
-            write->op = IoOperation::makeWrite (_descriptor, data, size, this, false, static_cast<int64_t> (offset));
+            write->op = IoOperation::makeWrite (_descriptor, data, size, this, static_cast<int64_t> (offset));
             write->op.state.store (IoOperation::State::Submitted, std::memory_order_release);
 
             if (JOIN_UNLIKELY (submitOperation (write->op, flush) == -1))

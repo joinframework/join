@@ -735,7 +735,7 @@ TEST_F (ProactorTest, submit)
     ::close (fds[0]);
     ::close (fds[1]);
 
-    _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this, true);
+    _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this, -1, true);
     ASSERT_EQ (proactor.submit (_readOp, 10s, true, true), -1);
     ASSERT_EQ (join::lastError, Errc::InvalidParam);
 
@@ -1001,7 +1001,7 @@ TEST_F (ProactorTest, chain)
     ASSERT_TRUE ((_server = _acceptor.accept ()).connected ()) << join::lastError.message ();
     _serverDescriptor.handle (_server.handle ());
 
-    _writeOp = IoOperation::makeWrite (_serverDescriptor, "ping", 4, this, true);
+    _writeOp = IoOperation::makeWrite (_serverDescriptor, "ping", 4, this, -1, true);
     _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
 
     ASSERT_EQ (proactor.submit (_writeOp, false, true), 0) << join::lastError.message ();
@@ -1704,7 +1704,7 @@ TEST_F (ProactorTest, asyncWrite)
     int fds[2] = {-1, -1};
     ASSERT_EQ (::pipe2 (fds, O_NONBLOCK), 0) << strerror (errno);
     _memDescriptor.handle (fds[1]);
-    _writeOp = IoOperation::makeWrite (_memDescriptor, "XY", 2, this, false, 2);
+    _writeOp = IoOperation::makeWrite (_memDescriptor, "XY", 2, this, 2);
     ASSERT_EQ (ProactorThread::proactor ().submit (_writeOp, true, true), 0) << join::lastError.message ();
 
     {
@@ -1729,7 +1729,7 @@ TEST_F (ProactorTest, asyncWrite)
     ASSERT_EQ (::write (fd, "abcdef", 6), 6) << strerror (errno);
 
     _memDescriptor.handle (fd);
-    _writeOp = IoOperation::makeWrite (_memDescriptor, "XY", 2, this, false, 2);
+    _writeOp = IoOperation::makeWrite (_memDescriptor, "XY", 2, this, 2);
     ASSERT_EQ (ProactorThread::proactor ().submit (_writeOp, true, true), 0) << join::lastError.message ();
 
     {
@@ -1811,7 +1811,7 @@ TEST_F (ProactorTest, asyncRead)
     ASSERT_EQ (::pipe2 (fds, O_NONBLOCK), 0) << strerror (errno);
     ASSERT_EQ (::write (fds[1], "abcdef", 6), 6) << strerror (errno);
     _memDescriptor.handle (fds[0]);
-    _readOp = IoOperation::makeRead (_memDescriptor, _buf, 2, this, false, 2);
+    _readOp = IoOperation::makeRead (_memDescriptor, _buf, 2, this, 2);
     ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
 
     {
@@ -1834,7 +1834,7 @@ TEST_F (ProactorTest, asyncRead)
     ASSERT_EQ (::write (fd, "abcdef", 6), 6) << strerror (errno);
 
     _memDescriptor.handle (fd);
-    _readOp = IoOperation::makeRead (_memDescriptor, _buf, 2, this, false, 2);
+    _readOp = IoOperation::makeRead (_memDescriptor, _buf, 2, this, 2);
     ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
 
     {
