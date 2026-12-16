@@ -113,10 +113,11 @@ int join::BasicProactor<IoPolicy>::flush (bool sync) noexcept
 {
     if (isProactorThread ())
     {
-        if (JOIN_UNLIKELY (io_uring_submit (&_ring) < 0))
+        int result = io_uring_submit (&_ring);
+        if (JOIN_UNLIKELY (result < 0))
         {
             // LCOV_EXCL_START
-            lastError = std::error_code (errno, std::system_category ());
+            lastError = std::error_code (-result, std::system_category ());
             return -1;
             // LCOV_EXCL_STOP
         }
@@ -507,13 +508,7 @@ void join::BasicProactor<IoPolicy>::processCommand (const Command& cmd) noexcept
             break;
 
         case CommandType::Flush:
-            if (JOIN_UNLIKELY (io_uring_submit (&_ring) < 0))
-            {
-                // LCOV_EXCL_START
-                lastError = std::error_code (errno, std::system_category ());
-                err = -1;
-                // LCOV_EXCL_STOP
-            }
+            err = flush ();
             break;
 
         default:    // LCOV_EXCL_LINE
@@ -761,6 +756,14 @@ io_uring_sqe* join::BasicProactor<IoPolicy>::getSqe () noexcept
     if (JOIN_UNLIKELY (sqe == nullptr))
     {
         io_uring_submit (&_ring);
+        if constexpr (has_sqpoll_v<IoPolicy>)
+        {
+            Backoff backoff;
+            while (io_uring_sq_space_left (&_ring) == 0)
+            {
+                backoff ();
+            }
+        }
         sqe = io_uring_get_sqe (&_ring);
     }
 
