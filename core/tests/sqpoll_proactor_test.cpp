@@ -630,6 +630,28 @@ TEST_F (SqpollProactorTest, submit)
     ASSERT_EQ (proactor.submit (_readOp, 10s, true, true), -1);
     ASSERT_EQ (join::lastError, Errc::OutOfMemory);
 
+    struct Counter : CompletionHandler
+    {
+        void onCancel (IoOperation&, int) override
+        {
+            ++cancelled;
+        }
+
+        int cancelled = 0;
+    } counter;
+
+    std::vector<IoOperation> polls (2 * join::IoSqpollPolicy::sqEntries);
+    size_t submitted = 0;
+    SqpollProactor::InvokeHandler flood = [&proactor, &polls, &counter, &submitted] () {
+        for (IoOperation& poll : polls)
+        {
+            poll = IoOperation::makePoll (_serverDescriptor, POLLIN, &counter);
+            submitted += (proactor.submit (poll) == 0);
+        }
+    };
+    ASSERT_EQ (proactor.invoke (&flood), 0) << join::lastError.message ();
+    ASSERT_EQ (submitted, polls.size ());
+
     std::error_code errc;
     int result = 0;
     SqpollProactor::InvokeHandler stopThenSubmit = [&proactor, &result, &errc] () {
@@ -641,6 +663,7 @@ TEST_F (SqpollProactorTest, submit)
     th.join ();
     ASSERT_EQ (result, -1);
     ASSERT_EQ (errc, std::errc::operation_canceled);
+    ASSERT_EQ (counter.cancelled, static_cast<int> (polls.size ()));
 
     ASSERT_EQ (_cancelled, &_spareOp);
     ASSERT_EQ (_spareOp.timer, 0);
