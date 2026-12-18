@@ -366,7 +366,7 @@ TEST (MonotonicRawWheel, runner)
 {
     Wheel unpinned;
 
-    EXPECT_FALSE (unpinned.runner ().isRunnerThread ());
+    EXPECT_FALSE (unpinned.runner ().isLoopThread ());
     EXPECT_EQ (unpinned.runner ().affinity (), -1);
     EXPECT_EQ (unpinned.runner ().priority (), 0);
     EXPECT_NE (unpinned.runner ().handle (), pthread_t ());
@@ -379,7 +379,7 @@ TEST (MonotonicRawWheel, runner)
     std::atomic<bool> onRunner{false}, done{false};
     ASSERT_GT (pinned.setOneShot (1ms,
                                   [&pinned, &onRunner, &done] () {
-                                      onRunner = pinned.runner ().isRunnerThread ();
+                                      onRunner = pinned.runner ().isLoopThread ();
                                       done = true;
                                   }),
                0);

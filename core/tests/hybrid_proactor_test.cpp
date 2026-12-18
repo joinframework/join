@@ -923,7 +923,7 @@ TEST_F (HybridProactorTest, invoke)
         ++counter;
     };
     HybridProactor::InvokeHandler fn = [&proactor, &nested, &counter] () {
-        ASSERT_TRUE (proactor.isProactorThread ());
+        ASSERT_TRUE (proactor.isLoopThread ());
         ASSERT_EQ (proactor.invoke (&nested), 0);
         ++counter;
     };

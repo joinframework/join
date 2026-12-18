@@ -209,7 +209,7 @@ namespace join
             struct itimerspec ts = {};
             timerfd_settime (_descriptor.handle (), 0, &ts, nullptr);
 
-            if (JOIN_UNLIKELY (_proactor.isProactorThread ()))
+            if (JOIN_UNLIKELY (_proactor.isLoopThread ()))
             {
                 _state.store (State::Idle, std::memory_order_release);
                 return;

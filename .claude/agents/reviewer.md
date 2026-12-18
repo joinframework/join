@@ -13,7 +13,7 @@ Default: `git diff HEAD` (staged + unstaged) plus `git status --short --untracke
 ## Check, in priority order
 
 1. **Correctness**: logic, off-by-one, unchecked syscalls, `errno` clobbered, wrong error category, overflow/sign, endianness.
-2. **Concurrency**: races, wrong memory orders (reason for aarch64), lock order, callback/listener lifetime vs reactor/proactor thread, `isReactorThread ()` deadlock guard (`resource_deadlock_would_occur`), io_uring buffer-ring use-after-free.
+2. **Concurrency**: races, wrong memory orders (reason for aarch64), lock order, callback/listener lifetime vs reactor/proactor thread, `isLoopThread ()` deadlock guard (`resource_deadlock_would_occur`), io_uring buffer-ring use-after-free.
 3. **Memory**: dangling views, overruns, allocator/arena lifetime, RAII gaps on early return, fd leaks.
 4. **Hot path**: apply `.claude/rules/hot-path.md` to the diff (allocation, locks, progress guarantee, cache-line layout, policies, build-time computation, unmeasured performance claims).
 5. **Conventions**: `.claude/rules/*`.

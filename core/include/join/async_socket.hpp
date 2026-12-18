@@ -289,7 +289,7 @@ namespace join
 
                 backoff ();
             }
-            while (!_proactor->isProactorThread () && pending);
+            while (!_proactor->isLoopThread () && pending);
 
             _socket.close ();
         }

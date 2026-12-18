@@ -190,7 +190,7 @@ namespace join
                 return -1;
             }
 
-            if (JOIN_LIKELY (_runner.isRunnerThread ()))
+            if (JOIN_LIKELY (_runner.isLoopThread ()))
             {
                 disarmTimer (node);
                 return 0;
@@ -515,7 +515,7 @@ namespace join
             const uint32_t place = _allocator.getIndex (node);
             const uint32_t occupant = _generations[place].load (std::memory_order_relaxed) & _occupantMask;
 
-            if (JOIN_LIKELY (_runner.isRunnerThread ()))
+            if (JOIN_LIKELY (_runner.isLoopThread ()))
             {
                 if (_armed++ == 0)
                 {
@@ -1026,7 +1026,7 @@ namespace join
         {
             _running.store (false, std::memory_order_release);
 
-            if (JOIN_UNLIKELY (isRunnerThread ()))
+            if (JOIN_UNLIKELY (isLoopThread ()))
             {
                 return;  // LCOV_EXCL_LINE
             }
@@ -1042,7 +1042,7 @@ namespace join
          * @brief check if called from the spinning thread.
          * @return true if so.
          */
-        bool isRunnerThread () const noexcept
+        bool isLoopThread () const noexcept
         {
             return _threadId.load (std::memory_order_acquire) == Thread::currentId ();
         }
@@ -1126,6 +1126,109 @@ namespace join
 
         /// spinning thread.
         Thread _dispatcher;
+    };
+
+    /**
+     * @brief timer wheel run policy, letting the event loop of its owner advance the wheel.
+     */
+    template <class Owner>
+    class LoopPolicy
+    {
+    public:
+        /**
+         * @brief create instance.
+         * @param owner owner of the event loop advancing the wheel.
+         */
+        explicit LoopPolicy (Owner& owner) noexcept
+        : _owner (owner)
+        {
+        }
+
+        /**
+         * @brief no-op, the event loop advances the wheel.
+         * @param wheel wheel to advance.
+         * @param period ignored, the event loop waits until the next event.
+         * @return 0.
+         */
+        template <class Wheel>
+        int start ([[maybe_unused]] Wheel& wheel, [[maybe_unused]] std::chrono::nanoseconds period) noexcept
+        {
+            return 0;
+        }
+
+        /**
+         * @brief no-op, the event loop advances the wheel.
+         */
+        void stop () noexcept
+        {
+        }
+
+        /**
+         * @brief check if the calling thread is the event loop thread.
+         * @return true if called from the event loop thread.
+         */
+        bool isLoopThread () const noexcept
+        {
+            return _owner.isLoopThread ();
+        }
+
+        /**
+         * @brief wake the event loop up without waiting for it, so that it advances the wheel.
+         * @param wheel wheel to advance.
+         * @return 0 on success, -1 if the event loop is not running.
+         */
+        template <class Wheel>
+        int flush ([[maybe_unused]] Wheel& wheel) noexcept
+        {
+            if (JOIN_UNLIKELY (!_owner.isRunning ()))
+            {
+                return -1;
+            }
+
+            _owner.wakeup ();
+
+            return 0;
+        }
+
+    private:
+        /**
+         * @brief advance the wheel, to be called by the event loop.
+         * @param wheel wheel to advance.
+         * @return elapsed ticks.
+         */
+        template <class Wheel>
+        static uint64_t advance (Wheel& wheel) noexcept
+        {
+            return wheel.advance ();
+        }
+
+        /**
+         * @brief get the wait timeout, to be called by the event loop.
+         * @param wheel wheel to check.
+         * @param ts timeout storage.
+         * @return ts filled with the time until the wheel has work, nullptr if no timer is armed.
+         */
+        template <class Wheel, class Timespec>
+        static Timespec* timeout (const Wheel& wheel, Timespec& ts) noexcept
+        {
+            const std::chrono::nanoseconds next = wheel.next ();
+
+            if (next == std::chrono::nanoseconds::max ())
+            {
+                return nullptr;
+            }
+
+            ts.tv_sec = next.count () / 1'000'000'000;
+            ts.tv_nsec = next.count () % 1'000'000'000;
+
+            return &ts;
+        }
+
+        /// owner of the event loop advancing the wheel.
+        Owner& _owner;
+
+        /// friendship with owner.
+        friend Owner;
     };
 }
 
