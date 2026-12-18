@@ -69,7 +69,7 @@ inline void join::BasicProactor::run ()
 // =========================================================================
 inline void join::BasicProactor::stop (bool sync) noexcept
 {
-    if (isProactorThread ())
+    if (isLoopThread ())
     {
         _stopping = true;
         cancelAllOperations (true);
@@ -306,11 +306,11 @@ inline bool join::BasicProactor::isRunning () const noexcept
 
 // =========================================================================
 //   CLASS     : BasicProactor
-//   METHOD    : isProactorThread
+//   METHOD    : isLoopThread
 // =========================================================================
-inline bool join::BasicProactor::isProactorThread () const noexcept
+inline bool join::BasicProactor::isLoopThread () const noexcept
 {
-    return _reactor.isReactorThread ();
+    return _reactor.isLoopThread ();
 }
 
 // =========================================================================

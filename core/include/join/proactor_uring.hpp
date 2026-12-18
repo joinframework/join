@@ -111,7 +111,7 @@ join::BasicProactor<IoPolicy>::~BasicProactor () noexcept
 template <typename IoPolicy>
 int join::BasicProactor<IoPolicy>::flush (bool sync) noexcept
 {
-    if (isProactorThread ())
+    if (isLoopThread ())
     {
         int result = io_uring_submit (&_ring);
         if (JOIN_UNLIKELY (result < 0))
@@ -152,7 +152,7 @@ void join::BasicProactor<IoPolicy>::run ()
 template <typename IoPolicy>
 void join::BasicProactor<IoPolicy>::stop (bool sync) noexcept
 {
-    if (isProactorThread ())
+    if (isLoopThread ())
     {
         _running.store (false, std::memory_order_release);
         cancelAllOperations (true);
@@ -401,10 +401,10 @@ bool join::BasicProactor<IoPolicy>::isRunning () const noexcept
 
 // =========================================================================
 //   CLASS     : BasicProactor
-//   METHOD    : isProactorThread
+//   METHOD    : isLoopThread
 // =========================================================================
 template <typename IoPolicy>
-bool join::BasicProactor<IoPolicy>::isProactorThread () const noexcept
+bool join::BasicProactor<IoPolicy>::isLoopThread () const noexcept
 {
     return _threadId.load (std::memory_order_acquire) == Thread::currentId ();
 }
@@ -1076,7 +1076,7 @@ void join::BasicProactor<IoPolicy>::eventLoop (std::false_type, std::false_type)
 
     while ((running = _running.load (std::memory_order_acquire)) || !_pendingOps.empty ())
     {
-        WheelPolicy::advance (_wheel);
+        LoopPolicy<BasicProactor>::advance (_wheel);
         readCommands ();
         io_uring_submit (&_ring);
 
@@ -1104,7 +1104,7 @@ void join::BasicProactor<IoPolicy>::eventLoop (std::false_type, std::false_type)
         _wakeupState.store (WakeupState::Sleeping, std::memory_order_relaxed);
         std::atomic_thread_fence (std::memory_order_seq_cst);
         readCommands ();
-        WheelPolicy::advance (_wheel);
+        LoopPolicy<BasicProactor>::advance (_wheel);
 
         io_uring_submit (&_ring);
         if (JOIN_LIKELY (_running.load (std::memory_order_acquire)))
@@ -1112,7 +1112,7 @@ void join::BasicProactor<IoPolicy>::eventLoop (std::false_type, std::false_type)
             if (io_uring_peek_cqe (&_ring, &cqe) != 0)
             {
                 __kernel_timespec ts;
-                io_uring_wait_cqe_timeout (&_ring, &cqe, WheelPolicy::timeout (_wheel, ts));
+                io_uring_wait_cqe_timeout (&_ring, &cqe, LoopPolicy<BasicProactor>::timeout (_wheel, ts));
             }
         }
 
@@ -1133,7 +1133,7 @@ void join::BasicProactor<IoPolicy>::eventLoop (std::true_type, std::false_type) 
 
     while ((running = _running.load (std::memory_order_acquire)) || !_pendingOps.empty ())
     {
-        WheelPolicy::advance (_wheel);
+        LoopPolicy<BasicProactor>::advance (_wheel);
 
         if (JOIN_LIKELY (running))
         {
@@ -1175,7 +1175,7 @@ void join::BasicProactor<IoPolicy>::eventLoop (std::true_type, std::true_type) n
 
     while ((running = _running.load (std::memory_order_acquire)) || !_pendingOps.empty ())
     {
-        WheelPolicy::advance (_wheel);
+        LoopPolicy<BasicProactor>::advance (_wheel);
 
         if (JOIN_LIKELY (running))
         {

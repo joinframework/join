@@ -173,111 +173,6 @@ private:
     /// command queue size.
     static constexpr size_t _queueSize = 1024;
 
-#ifdef JOIN_HAS_IO_URING
-    /**
-     * @brief timer wheel run policy, letting the event loop advance the wheel.
-     */
-    class WheelPolicy
-    {
-    public:
-        /**
-         * @brief create instance.
-         * @param proactor proactor advancing the wheel.
-         */
-        explicit WheelPolicy (BasicProactor& proactor) noexcept
-        : _proactor (proactor)
-        {
-        }
-
-        /**
-         * @brief no-op, the event loop advances the wheel.
-         * @param wheel wheel to advance.
-         * @param period ignored, the event loop waits until the next event.
-         * @return 0.
-         */
-        template <class Wheel>
-        int start ([[maybe_unused]] Wheel& wheel, [[maybe_unused]] std::chrono::nanoseconds period) noexcept
-        {
-            // do nothing, the event loop advances the wheel.
-            return 0;
-        }
-
-        /**
-         * @brief no-op, the event loop advances the wheel.
-         */
-        void stop () noexcept
-        {
-            // do nothing, the event loop advances the wheel.
-        }
-
-        /**
-         * @brief check if the calling thread is the proactor thread.
-         * @return true if called from the proactor thread.
-         */
-        bool isRunnerThread () const noexcept
-        {
-            return _proactor.isProactorThread ();
-        }
-
-        /**
-         * @brief wake the event loop up without waiting for it, so that it advances the wheel.
-         * @param wheel wheel to advance.
-         * @return 0 on success, -1 if the event loop is not running.
-         */
-        template <class Wheel>
-        int flush ([[maybe_unused]] Wheel& wheel) noexcept
-        {
-            if (JOIN_UNLIKELY (!_proactor.isRunning ()))
-            {
-                return -1;
-            }
-
-            _proactor.wakeup ();
-
-            return 0;
-        }
-
-    private:
-        /**
-         * @brief advance the wheel, to be called by the event loop.
-         * @param wheel wheel to advance.
-         * @return elapsed ticks.
-         */
-        template <class Wheel>
-        static uint64_t advance (Wheel& wheel) noexcept
-        {
-            return wheel.advance ();
-        }
-
-        /**
-         * @brief get the io_uring wait timeout, to be called by the event loop.
-         * @param wheel wheel to check.
-         * @param ts storage for the timeout.
-         * @return ts filled with the time until the wheel has work, nullptr if no timer is armed.
-         */
-        template <class Wheel>
-        static __kernel_timespec* timeout (const Wheel& wheel, __kernel_timespec& ts) noexcept
-        {
-            const std::chrono::nanoseconds next = wheel.next ();
-
-            if (next == std::chrono::nanoseconds::max ())
-            {
-                return nullptr;
-            }
-
-            ts.tv_sec = next.count () / 1'000'000'000;
-            ts.tv_nsec = next.count () % 1'000'000'000;
-
-            return &ts;
-        }
-
-        /// proactor advancing the wheel.
-        BasicProactor& _proactor;
-
-        /// friendship with proactor.
-        friend class BasicProactor;
-    };
-#endif
 
 public:
     /// function invoked on the proactor thread.
@@ -291,7 +186,7 @@ public:
                    "tick must not be finer than the backoff sleep");
 
     /// timer wheel, able to arm a timer for every queued command.
-    using Wheel = BasicWheel<Monotonic, WheelPolicy, _queueSize, tick_ns_v<IoPolicy>>;
+    using Wheel = BasicWheel<Monotonic, LoopPolicy<BasicProactor>, _queueSize, tick_ns_v<IoPolicy>>;
 
     /// registered I/O buffers.
     using FixedBuffer =
@@ -474,7 +369,7 @@ public:
      * @brief check if the calling thread is the proactor thread.
      * @return true if called from the proactor thread.
      */
-    bool isProactorThread () const noexcept;
+    bool isLoopThread () const noexcept;
 
     /**
      * @brief get the timer wheel advanced by the event loop.
@@ -754,7 +649,10 @@ private:
     /// registered provided buffer rings.
     std::unordered_map<uint16_t, IoRingBuffer> _bufferRings;
 
-#ifndef JOIN_HAS_IO_URING
+#ifdef JOIN_HAS_IO_URING
+    /// friendship with timer wheel run policy.
+    friend class LoopPolicy<BasicProactor>;
+#else
     /// friendship with descriptor.
     friend class join::IoDescriptor;
 #endif
@@ -801,7 +699,7 @@ int join::BasicProactor<IoPolicy>::submit (IoOperation& op, TimePoint deadline, 
 inline int join::BasicProactor::submit (IoOperation& op, TimePoint deadline, bool flush, bool sync) noexcept
 #endif
 {
-    if (isProactorThread ())
+    if (isLoopThread ())
     {
         return submitOperation (op, flush, deadline);
     }
@@ -820,7 +718,7 @@ int join::BasicProactor<IoPolicy>::cancel (IoOperation& op, bool flush, bool syn
 inline int join::BasicProactor::cancel (IoOperation& op, bool flush, bool sync) noexcept
 #endif
 {
-    if (isProactorThread ())
+    if (isLoopThread ())
     {
         return cancelOperation (op, flush);
     }
@@ -839,7 +737,7 @@ int join::BasicProactor<IoPolicy>::invoke (InvokeHandler* fn, bool sync) noexcep
 inline int join::BasicProactor::invoke (InvokeHandler* fn, bool sync) noexcept
 #endif
 {
-    if (isProactorThread ())
+    if (isLoopThread ())
     {
         return Invoker::call (fn);
     }
@@ -916,7 +814,7 @@ inline void join::BasicProactor::suspend (IoOperation& op) noexcept
                 return;
             }
         }
-        else if ((expected == IoOperation::State::Busy) && isProactorThread ())
+        else if ((expected == IoOperation::State::Busy) && isLoopThread ())
         {
             return;
         }

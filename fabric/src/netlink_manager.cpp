@@ -82,7 +82,7 @@ int NetlinkManager::sendRequest (struct nlmsghdr* nlh, bool sync, std::chrono::m
 
     if (sync)
     {
-        if (_reactor.isReactorThread ())
+        if (_reactor.isLoopThread ())
         {
             lastError = std::make_error_code (std::errc::resource_deadlock_would_occur);
             return -1;

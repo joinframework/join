@@ -1146,7 +1146,7 @@ TEST_F (ProactorTest, invoke)
         ++counter;
     };
     Proactor::InvokeHandler fn = [&proactor, &nested, &counter] () {
-        ASSERT_TRUE (proactor.isProactorThread ());
+        ASSERT_TRUE (proactor.isLoopThread ());
         ASSERT_EQ (proactor.invoke (&nested), 0);
         ++counter;
     };

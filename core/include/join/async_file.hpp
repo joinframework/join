@@ -283,7 +283,7 @@ namespace join
 
                 backoff ();
             }
-            while (!_proactor->isProactorThread () && pending);
+            while (!_proactor->isLoopThread () && pending);
 
 #ifndef JOIN_HAS_IO_URING
             teardown ();

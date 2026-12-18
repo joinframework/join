@@ -97,7 +97,7 @@ Reactor::~Reactor () noexcept
 // =========================================================================
 int Reactor::addHandler (int fd, EventHandler* handler, uint32_t events, bool sync) noexcept
 {
-    if (isReactorThread ())
+    if (isLoopThread ())
     {
         return registerHandler (fd, handler, events);
     }
@@ -111,7 +111,7 @@ int Reactor::addHandler (int fd, EventHandler* handler, uint32_t events, bool sy
 // =========================================================================
 int Reactor::delHandler (EventHandler* handler, bool sync) noexcept
 {
-    if (isReactorThread ())
+    if (isLoopThread ())
     {
         return unregisterHandler (handler);
     }
@@ -125,7 +125,7 @@ int Reactor::delHandler (EventHandler* handler, bool sync) noexcept
 // =========================================================================
 int Reactor::invoke (InvokeHandler* fn, bool sync) noexcept
 {
-    if (isReactorThread ())
+    if (isLoopThread ())
     {
         return Invoker::call (fn);
     }
@@ -156,7 +156,7 @@ void Reactor::run ()
 // =========================================================================
 void Reactor::stop (bool sync) noexcept
 {
-    if (isReactorThread ())
+    if (isLoopThread ())
     {
         _running.store (false, std::memory_order_release);
         return;
@@ -230,9 +230,9 @@ bool Reactor::isRunning () const noexcept
 
 // =========================================================================
 //   CLASS     : Reactor
-//   METHOD    : isReactorThread
+//   METHOD    : isLoopThread
 // =========================================================================
-bool Reactor::isReactorThread () const noexcept
+bool Reactor::isLoopThread () const noexcept
 {
     return _threadId.load (std::memory_order_acquire) == Thread::currentId ();
 }
@@ -499,7 +499,7 @@ void Reactor::eventLoop ()
 {
     for (;;)
     {
-        WheelPolicy::advance (_wheel);
+        LoopPolicy<Reactor>::advance (_wheel);
 
         if (JOIN_UNLIKELY (!_running.load (std::memory_order_acquire)))
         {
@@ -507,7 +507,7 @@ void Reactor::eventLoop ()
         }
 
         timespec ts;
-        poll (WheelPolicy::timeout (_wheel, ts), [this] (const epoll_event& event) {
+        poll (LoopPolicy<Reactor>::timeout (_wheel, ts), [this] (const epoll_event& event) {
             dispatchEvent (event);
         });
     }

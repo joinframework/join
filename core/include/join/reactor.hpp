@@ -173,115 +173,12 @@ namespace join
         /// max events
         static constexpr size_t _maxEvents = 1024;
 
-        /**
-         * @brief timer wheel run policy, letting the event loop advance the wheel.
-         */
-        class WheelPolicy
-        {
-        public:
-            /**
-             * @brief create instance.
-             * @param reactor reactor advancing the wheel.
-             */
-            explicit WheelPolicy (Reactor& reactor) noexcept
-            : _reactor (reactor)
-            {
-            }
-
-            /**
-             * @brief no-op, the event loop advances the wheel.
-             * @param wheel wheel to advance.
-             * @param period ignored, the event loop waits until the next event.
-             * @return 0.
-             */
-            template <class Wheel>
-            int start ([[maybe_unused]] Wheel& wheel, [[maybe_unused]] std::chrono::nanoseconds period) noexcept
-            {
-                // do nothing, the event loop advances the wheel.
-                return 0;
-            }
-
-            /**
-             * @brief no-op, the event loop advances the wheel.
-             */
-            void stop () noexcept
-            {
-                // do nothing, the event loop advances the wheel.
-            }
-
-            /**
-             * @brief check if the calling thread is the reactor thread.
-             * @return true if called from the reactor thread.
-             */
-            bool isRunnerThread () const noexcept
-            {
-                return _reactor.isReactorThread ();
-            }
-
-            /**
-             * @brief wake the event loop up without waiting for it, so that it advances the wheel.
-             * @param wheel wheel to advance.
-             * @return 0 on success, -1 if the event loop is not running.
-             */
-            template <class Wheel>
-            int flush ([[maybe_unused]] Wheel& wheel) noexcept
-            {
-                if (JOIN_UNLIKELY (!_reactor.isRunning ()))
-                {
-                    return -1;
-                }
-
-                _reactor.wakeup ();
-
-                return 0;
-            }
-
-        private:
-            /**
-             * @brief advance the wheel, to be called by the event loop.
-             * @param wheel wheel to advance.
-             * @return elapsed ticks.
-             */
-            template <class Wheel>
-            static uint64_t advance (Wheel& wheel) noexcept
-            {
-                return wheel.advance ();
-            }
-
-            /**
-             * @brief get the epoll_pwait2 timeout.
-             * @param wheel wheel to check.
-             * @param ts timeout storage.
-             * @return ts, nullptr if no timer is armed.
-             */
-            template <class Wheel>
-            static timespec* timeout (const Wheel& wheel, timespec& ts) noexcept
-            {
-                const std::chrono::nanoseconds next = wheel.next ();
-
-                if (next == std::chrono::nanoseconds::max ())
-                {
-                    return nullptr;
-                }
-
-                ts = toTimespec (next);
-
-                return &ts;
-            }
-
-            /// reactor advancing the wheel.
-            Reactor& _reactor;
-
-            /// friendship with reactor.
-            friend class Reactor;
-        };
-
     public:
         /// function invoked on the reactor thread.
         using InvokeHandler = Function<void (), 64>;
 
         /// timer wheel, able to arm a timer for every queued command.
-        using Wheel = BasicWheel<Monotonic, WheelPolicy, _queueSize, 1'000>;
+        using Wheel = BasicWheel<Monotonic, LoopPolicy<Reactor>, _queueSize, 1'000>;
 
         /**
          * @brief default constructor.
@@ -387,7 +284,7 @@ namespace join
          * @brief check if the calling thread is the reactor thread.
          * @return true if called from the reactor thread.
          */
-        bool isReactorThread () const noexcept;
+        bool isLoopThread () const noexcept;
 
         /**
          * @brief get the timer wheel advanced by the event loop.
@@ -562,6 +459,9 @@ namespace join
 
         /// event loop thread ID.
         std::atomic<pid_t> _threadId{Thread::invalidId};
+
+        /// friendship with timer wheel run policy.
+        friend class LoopPolicy<Reactor>;
     };
 
     /**

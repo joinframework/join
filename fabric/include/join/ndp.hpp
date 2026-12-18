@@ -181,7 +181,7 @@ namespace join
         int neighborSolicit (const IpAddress& target, NeighborAdvertisement& advert,
                              std::chrono::milliseconds timeout = std::chrono::seconds (1)) noexcept
         {
-            if (_reactor.isReactorThread ())
+            if (_reactor.isLoopThread ())
             {
                 lastError = std::make_error_code (std::errc::resource_deadlock_would_occur);
                 return -1;
@@ -793,7 +793,7 @@ namespace join
         int routerSolicit (RouterAdvertisement& advert,
                            std::chrono::milliseconds timeout = std::chrono::seconds (1)) noexcept
         {
-            if (this->_reactor.isReactorThread ())
+            if (this->_reactor.isLoopThread ())
             {
                 lastError = std::make_error_code (std::errc::resource_deadlock_would_occur);
                 return -1;

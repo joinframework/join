@@ -341,7 +341,7 @@ TEST_F (ReactorTest, invoke)
         ++counter;
     };
     Reactor::InvokeHandler fn = [&reactor, &nested, &counter] () {
-        ASSERT_TRUE (reactor.isReactorThread ());
+        ASSERT_TRUE (reactor.isLoopThread ());
         ASSERT_EQ (reactor.invoke (&nested), 0);
         ++counter;
     };

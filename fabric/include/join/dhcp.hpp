@@ -471,7 +471,7 @@ namespace join
         int exchange (DhcpPacket& request, DhcpPacket& answer, const IpAddress& destination, uint8_t expected,
                       std::chrono::milliseconds timeout = std::chrono::seconds (1)) noexcept
         {
-            if (this->_reactor.isReactorThread ())
+            if (this->_reactor.isLoopThread ())
             {
                 lastError = std::make_error_code (std::errc::resource_deadlock_would_occur);
                 return -1;
@@ -611,7 +611,7 @@ namespace join
         int renew (DhcpPacket& ack, const IpAddress& client, const IpAddress& server,
                    std::chrono::milliseconds timeout = std::chrono::seconds (1)) noexcept
         {
-            if (this->_reactor.isReactorThread ())
+            if (this->_reactor.isLoopThread ())
             {
                 lastError = std::make_error_code (std::errc::resource_deadlock_would_occur);
                 return -1;
@@ -660,7 +660,7 @@ namespace join
         int release (const IpAddress& client, const IpAddress& server,
                      std::chrono::milliseconds timeout = std::chrono::seconds (1)) noexcept
         {
-            if (this->_reactor.isReactorThread ())
+            if (this->_reactor.isLoopThread ())
             {
                 lastError = std::make_error_code (std::errc::resource_deadlock_would_occur);
                 return -1;

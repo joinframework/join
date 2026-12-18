@@ -161,7 +161,7 @@ namespace join
         template <typename Rep, typename Period>
         MacAddress request (const IpAddress& ip, std::chrono::duration<Rep, Period> timeout)
         {
-            if (_reactor.isReactorThread ())
+            if (_reactor.isLoopThread ())
             {
                 lastError = std::make_error_code (std::errc::resource_deadlock_would_occur);
                 return {};

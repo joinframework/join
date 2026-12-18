@@ -136,7 +136,7 @@ namespace join
 
                 backoff ();
             }
-            while (!_proactor->isProactorThread () && pending (_acceptOp.op));
+            while (!_proactor->isLoopThread () && pending (_acceptOp.op));
 
             _acceptor.close ();
             _descriptor.handle (-1);
