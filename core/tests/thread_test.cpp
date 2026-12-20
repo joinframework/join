@@ -23,6 +23,7 @@
  */
 
 // libjoin.
+#include <join/function.hpp>
 #include <join/thread.hpp>
 #include <join/error.hpp>
 
@@ -38,9 +39,28 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 
+using join::Invoker;
 using join::Thread;
 
 using namespace std::chrono_literals;
+
+/**
+ * @brief test call.
+ */
+TEST (Invoker, call)
+{
+    join::Function<void (), 64> none;
+    EXPECT_EQ (Invoker::call (&none), -1);
+
+    join::Function<void (), 64> procedure = [] () {
+    };
+    EXPECT_EQ (Invoker::call (&procedure), 0);
+
+    join::Function<int (), 64> function = [] () {
+        return 42;
+    };
+    EXPECT_EQ (Invoker::call (&function), 42);
+}
 
 /**
  * @brief test default construction.
