@@ -93,27 +93,145 @@ namespace join
          * @throw std::system_error if the descriptor ring cannot be mapped.
          */
         template <size_t Count, size_t Size>
-        int registerBuffer (uint16_t group, LocalMem::SlabAllocator<Count, Size>& arena);
+        int registerBuffer (uint16_t group, LocalMem::SlabAllocator<Count, Size>& arena)
+        {
+            static_assert (isPow2 (Count), "buffer count must be a power of two");
+
+            if (JOIN_UNLIKELY (_base != nullptr))
+            {
+                lastError = make_error_code (Errc::InUse);
+                return -1;
+            }
+
+#ifdef JOIN_HAS_IO_URING
+            _mapping = LocalMem (Count * sizeof (io_uring_buf));
+#endif
+
+            if (JOIN_UNLIKELY (!arena.reserveAll ()))
+            {
+                lastError = make_error_code (Errc::InUse);
+                return -1;
+            }
+
+#ifdef JOIN_HAS_IO_URING
+            io_uring_buf_reg reg = {};
+            reg.ring_addr = reinterpret_cast<uint64_t> (_mapping.get ());
+            reg.ring_entries = Count;
+            reg.bgid = group;
+
+            int ret = io_uring_register_buf_ring (_uring, &reg, 0);
+            if (JOIN_UNLIKELY (ret < 0))
+            {
+                arena.releaseAll ();
+                _mapping = LocalMem ();
+                lastError = std::error_code (-ret, std::system_category ());
+                return -1;
+            }
+
+            _ring = static_cast<io_uring_buf_ring*> (_mapping.get ());
+#endif
+
+            _base = static_cast<char*> (arena.getPtr (0));
+            _release = [&arena] () {
+                arena.releaseAll ();
+            };
+            _size = Size;
+            _count = Count;
+            _group = group;
+
+#ifdef JOIN_HAS_IO_URING
+            io_uring_buf_ring_init (_ring);
+
+            for (uint16_t bid = 0; bid < _count; ++bid)
+            {
+                io_uring_buf_ring_add (_ring, get (bid), _size, bid, static_cast<int> (_count - 1), bid);
+            }
+
+            io_uring_buf_ring_advance (_ring, static_cast<int> (_count));
+#else
+            _free = 0;
+
+            for (uint16_t bid = 0; bid < _count - 1; ++bid)
+            {
+                *static_cast<uint16_t*> (get (bid)) = bid + 1;
+            }
+
+            *static_cast<uint16_t*> (get (_count - 1)) = _none;
+#endif
+
+            return 0;
+        }
 
         /**
          * @brief withdraw the buffers and give them back to the arena.
          * @return 0 on success, -1 on failure.
          */
-        int unregisterBuffer () noexcept;
+        int unregisterBuffer () noexcept
+        {
+            if (_base == nullptr)
+            {
+                return 0;
+            }
+
+#ifdef JOIN_HAS_IO_URING
+            int ret = io_uring_unregister_buf_ring (_uring, _group);
+            if (JOIN_UNLIKELY (ret < 0))
+            {
+                // LCOV_EXCL_START
+                lastError = std::error_code (-ret, std::system_category ());
+                return -1;
+                // LCOV_EXCL_STOP
+            }
+
+            _mapping = LocalMem ();
+            _ring = nullptr;
+#else
+            _free = _none;
+#endif
+
+            _release ();
+            _release = nullptr;
+            _base = nullptr;
+            _size = 0;
+            _count = 0;
+            _group = 0;
+
+            return 0;
+        }
 
 #ifndef JOIN_HAS_IO_URING
         /**
          * @brief take a free buffer.
          * @return buffer index, or -1 if none is available.
          */
-        int select () noexcept;
+        int select () noexcept
+        {
+            if (JOIN_UNLIKELY (_free == _none))
+            {
+                return -1;
+            }
+
+            uint16_t bid = _free;
+            _free = *static_cast<uint16_t*> (get (bid));
+
+            return bid;
+        }
 #endif
 
         /**
          * @brief give a buffer back.
          * @param bid buffer index.
          */
-        void recycle (uint16_t bid) noexcept;
+        void recycle (uint16_t bid) noexcept
+        {
+#ifdef JOIN_HAS_IO_URING
+            io_uring_buf_ring_add (_ring, get (bid), _size, bid, static_cast<int> (_count - 1), 0);
+            io_uring_buf_ring_advance (_ring, 1);
+#else
+            *static_cast<uint16_t*> (get (bid)) = _free;
+            _free = bid;
+#endif
+        }
 
         /**
          * @brief bind an operation to this buffer ring.
@@ -214,11 +332,5 @@ namespace join
         std::atomic<uint32_t> _armed{0};
     };
 }
-
-#ifdef JOIN_HAS_IO_URING
-#include "io_ring_buffer_uring.hpp"
-#else
-#include "io_ring_buffer_epoll.hpp"
-#endif
 
 #endif
