@@ -140,9 +140,15 @@ namespace join
                 return -1;
             }
 
-            (*fn) ();
-
-            return 0;
+            if constexpr (std::is_void_v<std::invoke_result_t<Callable&>>)
+            {
+                (*fn) ();
+                return 0;
+            }
+            else
+            {
+                return (*fn) ();
+            }
         }
 
     private:
