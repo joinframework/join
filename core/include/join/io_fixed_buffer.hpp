@@ -32,7 +32,9 @@
 #include <join/error.hpp>
 
 // Libraries.
+#ifdef JOIN_HAS_IO_URING
 #include <liburing.h>
+#endif
 
 // C++.
 #include <system_error>
@@ -77,6 +79,7 @@ namespace join
          */
         IoFixedBuffer () = default;
 
+#ifdef JOIN_HAS_IO_URING
         /**
          * @brief create instance and attach it.
          * @param ring io_uring instance.
@@ -89,6 +92,7 @@ namespace join
                 throw std::system_error (lastError, "io_uring_register_buffers failed");
             }
         }
+#endif
 
         /**
          * @brief copy constructor.
@@ -119,10 +123,14 @@ namespace join
         /**
          * @brief destroy instance.
          */
+#ifdef JOIN_HAS_IO_URING
         ~IoFixedBuffer ()
         {
             detach ();
         }
+#else
+        ~IoFixedBuffer () = default;
+#endif
 
         /**
          * @brief acquire a buffer.
@@ -170,7 +178,7 @@ namespace join
             return _arena.getPtr (0);
         }
 
-    private:
+#ifdef JOIN_HAS_IO_URING
         /**
          * @brief register buffers.
          * @param ring io_uring instance.
@@ -222,16 +230,16 @@ namespace join
             _uring = nullptr;
             return 0;
         }
+#endif
 
+    private:
         /// buffer arena.
         Arena _arena;
 
+#ifdef JOIN_HAS_IO_URING
         /// io_uring instance.
         io_uring* _uring = nullptr;
-
-        /// friendship with proactor.
-        template <typename>
-        friend class BasicProactor;
+#endif
     };
 }
 
