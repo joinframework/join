@@ -39,11 +39,12 @@ using join::IoFixedBuffer;
  */
 TEST (IoFixedBuffer, create)
 {
-    io_uring ring;
-    ASSERT_EQ (io_uring_queue_init (8, &ring, 0), 0);
-
     IoFixedBuffer<4, 256> buffer;
     ASSERT_NE (buffer.data (), nullptr);
+
+#ifdef JOIN_HAS_IO_URING
+    io_uring ring;
+    ASSERT_EQ (io_uring_queue_init (8, &ring, 0), 0);
 
     {
         IoFixedBuffer<4, 256> attached (&ring);
@@ -57,6 +58,7 @@ TEST (IoFixedBuffer, create)
     }
 
     io_uring_queue_exit (&ring);
+#endif
 }
 
 /**

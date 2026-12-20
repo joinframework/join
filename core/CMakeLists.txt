@@ -23,6 +23,7 @@ set(PUBLIC_HEADERS
     include/join/reactor.hpp
     include/join/io_descriptor.hpp
     include/join/io_operation.hpp
+    include/join/io_fixed_buffer.hpp
     include/join/io_ring_buffer.hpp
     include/join/proactor.hpp
     include/join/memory.hpp
@@ -62,7 +63,7 @@ set(PUBLIC_HEADERS
 )
 
 if(JOIN_ENABLE_IO_URING)
-    list(APPEND PUBLIC_HEADERS include/join/io_policy.hpp include/join/io_fixed_buffer.hpp include/join/proactor_uring.hpp)
+    list(APPEND PUBLIC_HEADERS include/join/io_policy.hpp include/join/proactor_uring.hpp)
 else()
     list(APPEND PUBLIC_HEADERS include/join/proactor_epoll.hpp)
 endif()

@@ -136,7 +136,7 @@ TEST (MonotonicWheel, setInterval)
     Wheel wheel;
     std::atomic<int> count{0};
 
-    ssize_t id = wheel.setInterval (1ms, [&count] () {
+    int id = wheel.setInterval (1ms, [&count] () {
         ++count;
     });
     ASSERT_GT (id, 0);
@@ -151,7 +151,7 @@ TEST (MonotonicWheel, setInterval)
     EXPECT_EQ (count, fired);
 
     std::atomic<int> chained{0};
-    std::atomic<ssize_t> inner{-1};
+    std::atomic<int> inner{-1};
     ASSERT_GT (wheel.setOneShot (1ms,
                                  [&wheel, &inner, &chained] () {
                                      inner = wheel.setInterval (1ms, [&chained] () {
@@ -187,7 +187,7 @@ TEST (MonotonicWheel, cancel)
     Wheel wheel;
     std::atomic<int> count{0};
 
-    ssize_t id = wheel.setOneShot (100ms, [&count] () {
+    int id = wheel.setOneShot (100ms, [&count] () {
         ++count;
     });
     ASSERT_GT (id, 0);
@@ -210,13 +210,13 @@ TEST (MonotonicWheel, cancel)
     ASSERT_EQ (join::lastError, Errc::NotFound);
 
     std::atomic<int> sameSlot{0};
-    ssize_t first = wheel.setOneShot (10ms, [&sameSlot] () {
+    int first = wheel.setOneShot (10ms, [&sameSlot] () {
         ++sameSlot;
     });
-    ssize_t middle = wheel.setOneShot (10ms, [&sameSlot] () {
+    int middle = wheel.setOneShot (10ms, [&sameSlot] () {
         ++sameSlot;
     });
-    ssize_t last = wheel.setOneShot (10ms, [&sameSlot] () {
+    int last = wheel.setOneShot (10ms, [&sameSlot] () {
         ++sameSlot;
     });
     ASSERT_GT (first, 0);
@@ -239,9 +239,9 @@ TEST (MonotonicWheel, cancel)
                    0);
     }
 
-    std::atomic<ssize_t> twice{-1};
+    std::atomic<int> twice{-1};
     twice = coarse.setOneShot (50ms, [&coarse, &twice] () {
-        const ssize_t id = twice.load ();
+        const int id = twice.load ();
 
         if (id > 0)
         {
@@ -254,9 +254,9 @@ TEST (MonotonicWheel, cancel)
     std::this_thread::sleep_for (300ms);
     EXPECT_EQ (siblings, 4);
 
-    std::atomic<ssize_t> self{-1};
+    std::atomic<int> self{-1};
     self = wheel.setInterval (1ms, [&wheel, &self, &count] () {
-        const ssize_t id = self.load ();
+        const int id = self.load ();
 
         if (id > 0)
         {
@@ -278,7 +278,7 @@ TEST (MonotonicWheel, active)
 {
     Wheel wheel;
 
-    ssize_t id = wheel.setOneShot (1h, [] () {
+    int id = wheel.setOneShot (1h, [] () {
     });
     ASSERT_GT (id, 0);
     EXPECT_TRUE (wheel.active (id));
@@ -288,7 +288,7 @@ TEST (MonotonicWheel, active)
 
     EXPECT_FALSE (wheel.active (0));
     EXPECT_FALSE (wheel.active (-1));
-    EXPECT_FALSE (wheel.active (static_cast<ssize_t> (wheel.capacity ()) + 1));
+    EXPECT_FALSE (wheel.active (static_cast<int> (wheel.capacity ()) + 1));
 }
 
 /**
@@ -298,7 +298,7 @@ TEST (MonotonicWheel, remaining)
 {
     Wheel wheel;
 
-    ssize_t id = wheel.setOneShot (1h, [] () {
+    int id = wheel.setOneShot (1h, [] () {
     });
     ASSERT_GT (id, 0);
     EXPECT_GT (wheel.remaining (id), 0ms);
@@ -316,17 +316,17 @@ TEST (MonotonicWheel, interval)
 {
     Wheel wheel;
 
-    ssize_t periodic = wheel.setInterval (20ms, [] () {
+    int periodic = wheel.setInterval (20ms, [] () {
     });
     ASSERT_GT (periodic, 0);
     EXPECT_EQ (wheel.interval (periodic), 20ms);
 
-    ssize_t once = wheel.setOneShot (1h, [] () {
+    int once = wheel.setOneShot (1h, [] () {
     });
     ASSERT_GT (once, 0);
     EXPECT_EQ (wheel.interval (once), 0ms);
 
-    ssize_t rounded = wheel.setInterval (150ns, [] () {
+    int rounded = wheel.setInterval (150ns, [] () {
     });
     ASSERT_GT (rounded, 0);
     EXPECT_EQ (wheel.interval (rounded), 200ns);
@@ -344,12 +344,12 @@ TEST (MonotonicWheel, oneShot)
 {
     Wheel wheel;
 
-    ssize_t once = wheel.setOneShot (1h, [] () {
+    int once = wheel.setOneShot (1h, [] () {
     });
     ASSERT_GT (once, 0);
     EXPECT_TRUE (wheel.oneShot (once));
 
-    ssize_t periodic = wheel.setInterval (20ms, [] () {
+    int periodic = wheel.setInterval (20ms, [] () {
     });
     ASSERT_GT (periodic, 0);
     EXPECT_FALSE (wheel.oneShot (periodic));

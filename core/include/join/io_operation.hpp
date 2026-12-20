@@ -426,7 +426,7 @@ namespace join
         Data data = {};
 
         /// timer id.
-        ssize_t timer = 0;
+        int timer = 0;
     };
 
     static_assert (offsetof (IoOperation, state) >= sizeof (uint32_t),

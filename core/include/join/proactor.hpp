@@ -856,7 +856,7 @@ inline int join::BasicProactor::armOperation (IoOperation& op, TimePoint deadlin
         return -1;
     }
 
-    ssize_t timer = wheel ().setOneShot (Monotonic::TimePoint (deadline.time_since_epoch ()), [this, &op] () {
+    int timer = wheel ().setOneShot (Monotonic::TimePoint (deadline.time_since_epoch ()), [this, &op] () {
         expireOperation (op);
     });
     if (JOIN_UNLIKELY (timer == -1))
