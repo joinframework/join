@@ -124,6 +124,7 @@ TEST_F (ArpTest, request)
     Reactor::InvokeHandler fn = [&mac, &code] () {
         mac = Arp::request ("br0", "192.168.16.200");
         code = lastError;
+        return 0;
     };
 
     ASSERT_EQ (ReactorThread::reactor ().invoke (&fn), 0) << lastError.message ();

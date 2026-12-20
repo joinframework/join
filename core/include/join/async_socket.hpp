@@ -273,6 +273,7 @@ namespace join
             typename ProactorType::InvokeHandler fn = [this, &pending] () {
                 cancelAll ();
                 pending = pendingAny ();
+                return 0;
             };
             Backoff backoff;
 
@@ -291,7 +292,17 @@ namespace join
             }
             while (!_proactor->isLoopThread () && pending);
 
+            if (_descriptor != nullptr)
+            {
+                _proactor->detach (*_descriptor);
+            }
+
             _socket.close ();
+
+            if (_descriptor != nullptr)
+            {
+                _descriptor->handle (-1);
+            }
         }
 
         /**
@@ -767,7 +778,7 @@ namespace join
 
             if (_proactor->cancel (op, true, true) == -1)
             {
-                return (lastError == Errc::OperationFailed) ? 0 : -1;
+                return (lastError == Errc::NotFound) ? 0 : -1;
             }
 
             return 0;

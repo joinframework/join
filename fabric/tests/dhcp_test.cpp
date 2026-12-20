@@ -554,6 +554,7 @@ TEST_F (DhcpTest, exchange)
     Reactor::InvokeHandler fn = [&client, &request, &answer, &status, &code] () {
         status = client.exchange (request, answer, IpAddress::ipv4Broadcast, DhcpMessage::Offer);
         code = lastError;
+        return 0;
     };
 
     ASSERT_EQ (ReactorThread::reactor ().invoke (&fn), 0) << lastError.message ();
@@ -665,6 +666,7 @@ TEST_F (DhcpTest, renew)
     Reactor::InvokeHandler fn = [&client, &answer, &status, &code] () {
         status = client.renew (answer, _lease, _server);
         code = lastError;
+        return 0;
     };
 
     ASSERT_EQ (ReactorThread::reactor ().invoke (&fn), 0) << lastError.message ();
@@ -712,6 +714,7 @@ TEST_F (DhcpTest, release)
     Reactor::InvokeHandler fn = [&client, &status, &code] () {
         status = client.release (_lease, _server);
         code = lastError;
+        return 0;
     };
 
     ASSERT_EQ (ReactorThread::reactor ().invoke (&fn), 0) << lastError.message ();

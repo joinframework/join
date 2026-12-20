@@ -22,25 +22,22 @@
  * SOFTWARE.
  */
 
+
 #ifndef JOIN_CORE_REACTOR_HPP
 #define JOIN_CORE_REACTOR_HPP
 
 // libjoin.
-#include <join/function.hpp>
-#include <join/thread.hpp>
-#include <join/queue.hpp>
-#include <join/wheel.hpp>
-#include <join/clock.hpp>
+#include <join/io_backend_epoll.hpp>
+#include <join/io_loop.hpp>
 #include <join/utils.hpp>
+#include <join/error.hpp>
 
 // C++.
-#include <atomic>
-#include <chrono>
-#include <limits>
-#include <array>
+#include <system_error>
 
 // C.
 #include <sys/epoll.h>
+#include <cstdint>
 
 namespace join
 {
@@ -157,312 +154,108 @@ namespace join
         /// registered handle.
         int _handle = -1;
 
-        /// friendship with reactor.
-        friend class Reactor;
+        /// friendship with event visitor.
+        friend struct EventVisitor;
     };
 
     /**
-     * @brief Reactor class.
+     * @brief event visitor, running the event handlers of the reactor.
      */
-    class Reactor
+    struct EventVisitor
     {
-    private:
-        /// queue size.
-        static constexpr size_t _queueSize = 1024;
-
-        /// max events
-        static constexpr size_t _maxEvents = 1024;
-
-    public:
-        /// function invoked on the reactor thread.
-        using InvokeHandler = Function<void (), 64>;
-
-        /// timer wheel, able to arm a timer for every queued command.
-        using Wheel = BasicWheel<Monotonic, LoopPolicy<Reactor>, _queueSize, 1'000>;
+        /// handler type.
+        using Handler = EventHandler;
 
         /**
-         * @brief default constructor.
-         */
-        Reactor ();
-
-        /**
-         * @brief copy constructor.
-         * @param other other object to copy.
-         */
-        Reactor (const Reactor& other) = delete;
-
-        /**
-         * @brief copy assignment operator.
-         * @param other other object to copy.
-         * @return current object.
-         */
-        Reactor& operator= (const Reactor& other) = delete;
-
-        /**
-         * @brief move constructor.
-         * @param other other object to move.
-         */
-        Reactor (Reactor&& other) = delete;
-
-        /**
-         * @brief move assignment operator.
-         * @param other other object to move.
-         * @return current object.
-         */
-        Reactor& operator= (Reactor&& other) = delete;
-
-        /**
-         * @brief destroy instance.
-         */
-        ~Reactor () noexcept;
-
-        /**
-         * @brief add handler to reactor.
-         * @param fd file descriptor.
-         * @param handler handler pointer.
-         * @param events epoll event mask.
-         * @param sync wait for operation completion if true.
-         * @return 0 on success, -1 on failure.
-         */
-        int addHandler (int fd, EventHandler* handler, uint32_t events = EPOLLIN | EPOLLRDHUP,
-                        bool sync = true) noexcept;
-
-        /**
-         * @brief delete handler from reactor.
-         * @param handler registered handler.
-         * @param sync wait for operation completion if true.
-         * @return 0 on success, -1 on failure.
-         */
-        int delHandler (EventHandler* handler, bool sync = true) noexcept;
-
-        /**
-         * @brief invoke a function from the reactor thread.
-         * @param fn function to invoke, shall remain valid until invoked.
-         * @param sync wait for operation completion if true.
-         * @return 0 on success, -1 on failure.
-         */
-        int invoke (InvokeHandler* fn, bool sync = true) noexcept;
-
-        /**
-         * @brief run the event loop (blocking).
-         */
-        void run ();
-
-        /**
-         * @brief stop the event loop, ignored if no event loop is running.
-         * @param sync wait for the event loop thread to terminate.
-         */
-        void stop (bool sync = true) noexcept;
-
-        /**
-         * @brief wait for the event loop thread to terminate.
-         */
-        void waitStopped () const noexcept;
-
-#ifdef JOIN_HAS_NUMA
-        /**
-         * @brief bind command queue and timer wheel memory to a NUMA node.
-         * @param numa NUMA node ID.
-         * @return 0 on success, -1 on failure.
-         */
-        int mbind (int numa) const noexcept;
-#endif
-
-        /**
-         * @brief lock command queue and timer wheel memory in RAM.
-         * @return 0 on success, -1 on failure.
-         */
-        int mlock () const noexcept;
-
-        /**
-         * @brief check if the event loop is running.
-         * @return true if the event loop is running.
-         */
-        bool isRunning () const noexcept;
-
-        /**
-         * @brief check if the calling thread is the reactor thread.
-         * @return true if called from the reactor thread.
-         */
-        bool isLoopThread () const noexcept;
-
-        /**
-         * @brief get the timer wheel advanced by the event loop.
-         * @return timer wheel.
-         */
-        Wheel& wheel () noexcept
-        {
-            return _wheel;
-        }
-
-    private:
-        /**
-         * @brief Command type for reactor dispatcher.
-         */
-        enum class CommandType
-        {
-            Add,
-            Del,
-            Invoke,
-            Stop
-        };
-
-        /**
-         * @brief Command for reactor dispatcher.
-         */
-        struct alignas (64) Command
-        {
-            CommandType type;
-            int fd;
-            uint32_t events;
-            EventHandler* handler;
-            std::atomic<bool>* done;
-            std::error_code* errc;
-            InvokeHandler* fn;
-        };
-
-        /**
-         * @brief write command to queue and wake dispatcher.
-         * @param cmd command to write.
-         * @param sync wait for completion if true.
-         * @return 0 on success, -1 on failure.
-         */
-        int writeCommand (Command&& cmd, bool sync) noexcept;
-
-        /**
-         * @brief wake the event loop up, coalesced with the pending wake ups.
-         */
-        void wakeup () noexcept;
-
-        /**
-         * @brief read and process all pending commands from queue.
-         */
-        void readCommands () noexcept;
-
-        /**
-         * @brief process a single command.
-         * @param cmd command to process.
-         */
-        void processCommand (const Command& cmd) noexcept;
-
-        /**
-         * @brief register or update handler with epoll.
+         * @brief register or update handler.
+         * @param backend epoll backend.
          * @param fd file descriptor.
          * @param handler handler pointer.
          * @param events epoll event mask.
          * @return 0 on success, -1 on failure.
          */
-        int registerHandler (int fd, EventHandler* handler, uint32_t events) noexcept;
-
-        /**
-         * @brief unregister handler from epoll.
-         * @param handler registered handler.
-         * @return 0 on success, -1 on failure.
-         */
-        int unregisterHandler (EventHandler* handler) noexcept;
-
-        /**
-         * @brief add descriptor to epoll.
-         * @param fd file descriptor.
-         * @param data data reported with the descriptor events.
-         * @param events epoll event mask.
-         * @return 0 on success, -1 on failure.
-         */
-        int add (int fd, void* data, uint32_t events) noexcept;
-
-        /**
-         * @brief modify descriptor in epoll.
-         * @param fd file descriptor.
-         * @param data data reported with the descriptor events.
-         * @param events epoll event mask.
-         * @return 0 on success, -1 on failure.
-         */
-        int modify (int fd, void* data, uint32_t events) noexcept;
-
-        /**
-         * @brief remove descriptor from epoll.
-         * @param fd file descriptor.
-         * @param data data reported with the descriptor events.
-         * @return 0 on success, -1 on failure.
-         */
-        int remove (int fd, void* data) noexcept;
-
-        /**
-         * @brief main event loop running in dispatcher thread.
-         */
-        void eventLoop ();
-
-        /**
-         * @brief wait for events once and visit them.
-         * @param timeout wait timeout, nullptr to wait indefinitely.
-         * @param visit event visitor.
-         */
-        template <typename Visitor>
-        void poll (const timespec* timeout, Visitor&& visit)
+        template <typename Backend>
+        static int add (Backend& backend, int fd, EventHandler* handler, uint32_t events) noexcept
         {
-            std::array<epoll_event, _maxEvents> events;
-
-            int eventCount = epoll_pwait2 (_epoll, events.data (), events.size (), timeout, nullptr);
-
-            _dispatched = events.data ();
-            _dispatchedCount = eventCount;
-
-            for (int i = 0; i < eventCount; ++i)
+            if (JOIN_UNLIKELY (handler == nullptr))
             {
-                if (JOIN_UNLIKELY (events[i].data.ptr == &_wakeup))
-                {
-                    readCommands ();
-                }
+                lastError = make_error_code (Errc::InvalidParam);
+                return -1;
             }
 
-            for (int i = 0; i < eventCount; ++i)
+            if (JOIN_UNLIKELY (fd < 0))
             {
-                if (JOIN_LIKELY (events[i].data.ptr != &_wakeup))
-                {
-                    visit (events[i]);
-                }
+                lastError = std::make_error_code (std::errc::bad_file_descriptor);
+                return -1;
             }
 
-            _dispatched = nullptr;
-            _dispatchedCount = 0;
+            if (JOIN_UNLIKELY (events == 0))
+            {
+                lastError = make_error_code (Errc::InvalidParam);
+                return -1;
+            }
+
+            if (JOIN_UNLIKELY ((handler->_handle != -1) && (handler->_handle != fd)))
+            {
+                lastError = make_error_code (Errc::InUse);
+                return -1;
+            }
+
+            int err =
+                (handler->_handle == -1) ? backend.add (fd, handler, events) : backend.modify (fd, handler, events);
+            if (JOIN_UNLIKELY (err == -1))
+            {
+                return -1;
+            }
+
+            handler->_handle = fd;
+
+            return 0;
         }
 
         /**
-         * @brief dispatch a single event to its handler.
-         * @param event epoll event.
+         * @brief unregister handler.
+         * @param backend epoll backend.
+         * @param handler registered handler.
+         * @return 0 on success, -1 on failure.
          */
-        void dispatchEvent (const epoll_event& event);
+        template <typename Backend>
+        static int remove (Backend& backend, EventHandler* handler) noexcept
+        {
+            if (JOIN_UNLIKELY (handler == nullptr))
+            {
+                lastError = make_error_code (Errc::InvalidParam);
+                return -1;
+            }
 
-        /// timer wheel advanced by the event loop, built first so that nothing leaks if it throws.
-        Wheel _wheel{*this};
+            if (JOIN_UNLIKELY (handler->_handle == -1))
+            {
+                lastError = std::make_error_code (std::errc::no_such_file_or_directory);
+                return -1;
+            }
 
-        /// eventfd descriptor.
-        int _wakeup = -1;
+            int err = backend.remove (handler->_handle, handler);
+            handler->_handle = -1;
 
-        /// epoll descriptor.
-        int _epoll = -1;
+            return err;
+        }
 
-        /// coalesce eventfd writes.
-        alignas (64) std::atomic<bool> _notified{false};
-
-        /// command queue
-        LocalMem::Mpsc::Queue<Command> _commands;
-
-        /// events being dispatched.
-        epoll_event* _dispatched = nullptr;
-
-        /// number of events being dispatched.
-        int _dispatchedCount = 0;
-
-        /// running flag for dispatcher thread.
-        std::atomic<bool> _running{false};
-
-        /// event loop thread ID.
-        std::atomic<pid_t> _threadId{Thread::invalidId};
-
-        /// friendship with timer wheel run policy.
-        friend class LoopPolicy<Reactor>;
+        /**
+         * @brief run the handler of a ready descriptor.
+         * @param data registered handler.
+         * @param events ready events.
+         */
+        static void visit (void* data, uint32_t events) noexcept
+        {
+            EventHandler* handler = static_cast<EventHandler*> (data);
+            handler->onEvent (handler->_handle, events);
+        }
     };
+
+    extern template class BasicIoLoop<EpollBackend<IoDefaultPolicy>, EventVisitor>;
+
+    /// reactor over epoll.
+    using Reactor = BasicIoLoop<EpollBackend<IoDefaultPolicy>, EventVisitor>;
 
     /**
      * @brief Convenience class that owns a Reactor running on a dedicated background thread.
@@ -510,7 +303,7 @@ namespace join
 
 #ifdef JOIN_HAS_NUMA
         /**
-         * @brief bind command queue and timer wheel memory to a NUMA node.
+         * @brief bind command queue memory to a NUMA node.
          * @param numa NUMA node ID.
          * @return 0 on success, -1 on failure.
          */
@@ -518,7 +311,7 @@ namespace join
 #endif
 
         /**
-         * @brief lock command queue and timer wheel memory in RAM.
+         * @brief lock command queue memory in RAM.
          * @return 0 on success, -1 on failure.
          */
         static int mlock ();

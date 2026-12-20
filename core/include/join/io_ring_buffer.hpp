@@ -33,6 +33,7 @@
 #include <join/error.hpp>
 
 // C++.
+#include <unordered_map>
 #include <atomic>
 
 // Libraries.
@@ -330,6 +331,174 @@ namespace join
 
         /// number of operations bound to this buffer ring.
         std::atomic<uint32_t> _armed{0};
+    };
+
+    /**
+     * @brief provided buffer rings by group.
+     */
+    class IoRingBuffers
+    {
+    public:
+#ifdef JOIN_HAS_IO_URING
+        /**
+         * @brief create instance.
+         * @param ring io_uring instance to register with.
+         */
+        explicit IoRingBuffers (io_uring* ring) noexcept
+        : _uring (ring)
+        {
+        }
+#else
+        /**
+         * @brief create instance.
+         */
+        IoRingBuffers () noexcept = default;
+#endif
+
+        /**
+         * @brief copy constructor.
+         * @param other other object to copy.
+         */
+        IoRingBuffers (const IoRingBuffers& other) = delete;
+
+        /**
+         * @brief copy assignment operator.
+         * @param other other object to copy.
+         * @return this.
+         */
+        IoRingBuffers& operator= (const IoRingBuffers& other) = delete;
+
+        /**
+         * @brief destroy instance.
+         */
+        ~IoRingBuffers () = default;
+
+        /**
+         * @brief register a provided buffer ring.
+         * @param group buffer group id.
+         * @param arena arena owning the buffers, reserved until the ring is unregistered, must outlive the context.
+         * @return 0 on success, -1 on failure.
+         */
+        template <size_t Count, size_t Size>
+        int registerBuffer (uint16_t group, LocalMem::SlabAllocator<Count, Size>& arena)
+        {
+#ifdef JOIN_HAS_IO_URING
+            auto [it, inserted] = _rings.try_emplace (group, _uring);
+#else
+            auto [it, inserted] = _rings.try_emplace (group);
+#endif
+
+            if (JOIN_UNLIKELY (!inserted))
+            {
+                lastError = make_error_code (Errc::InUse);
+                return -1;
+            }
+
+            if (JOIN_UNLIKELY (it->second.registerBuffer (group, arena) == -1))
+            {
+                _rings.erase (it);
+                return -1;
+            }
+
+            return 0;
+        }
+
+        /**
+         * @brief register a provided buffer ring under the lowest free group id.
+         * @param arena arena owning the buffers, reserved until the ring is unregistered, must outlive the context.
+         * @return group id on success, -1 on failure.
+         */
+        template <size_t Count, size_t Size>
+        int registerBuffer (LocalMem::SlabAllocator<Count, Size>& arena)
+        {
+            uint32_t group = 0;
+
+            while ((group <= UINT16_MAX) && (_rings.count (static_cast<uint16_t> (group)) != 0))
+            {
+                ++group;
+            }
+
+            if (JOIN_UNLIKELY (group > UINT16_MAX))
+            {
+                // LCOV_EXCL_START
+                lastError = make_error_code (Errc::OutOfMemory);
+                return -1;
+                // LCOV_EXCL_STOP
+            }
+
+            if (JOIN_UNLIKELY (registerBuffer (static_cast<uint16_t> (group), arena) == -1))
+            {
+                return -1;
+            }
+
+            return static_cast<int> (group);
+        }
+
+        /**
+         * @brief unregister a provided buffer ring.
+         * @param group buffer group id.
+         * @return 0 on success, -1 on failure.
+         */
+        int unregisterBuffer (uint16_t group) noexcept
+        {
+            auto it = _rings.find (group);
+
+            if (JOIN_UNLIKELY (it == _rings.end ()))
+            {
+                lastError = make_error_code (Errc::NotFound);
+                return -1;
+            }
+
+            if (JOIN_UNLIKELY (it->second.armed ()))
+            {
+                lastError = make_error_code (Errc::InUse);
+                return -1;
+            }
+
+            if (JOIN_UNLIKELY (it->second.unregisterBuffer () == -1))
+            {
+                return -1;  // LCOV_EXCL_LINE
+            }
+
+            _rings.erase (it);
+
+            return 0;
+        }
+
+        /**
+         * @brief find a provided buffer ring.
+         * @param group buffer group id.
+         * @return buffer ring, nullptr if none is registered under this group id.
+         */
+        IoRingBuffer* find (uint16_t group) noexcept
+        {
+            auto it = _rings.find (group);
+
+            if (JOIN_UNLIKELY (it == _rings.end ()))
+            {
+                lastError = make_error_code (Errc::NotFound);
+                return nullptr;
+            }
+
+            return &it->second;
+        }
+
+        /**
+         * @brief unregister all the provided buffer rings.
+         */
+        void clear () noexcept
+        {
+            _rings.clear ();
+        }
+
+    private:
+#ifdef JOIN_HAS_IO_URING
+        /// io_uring instance.
+        io_uring* _uring = nullptr;
+#endif
+
+        /// provided buffer rings by group.
+        std::unordered_map<uint16_t, IoRingBuffer> _rings;
     };
 }
 

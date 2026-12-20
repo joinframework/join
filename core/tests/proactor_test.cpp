@@ -144,9 +144,7 @@ protected:
             --_resubmits;
             _resubmitted = ProactorThread::proactor ().submit (op, true, true);
             _rejected = ProactorThread::proactor ().submit (op, true, true);
-#ifdef JOIN_HAS_IO_URING
             ProactorThread::proactor ().flush (true);
-#endif
         }
 
         if (_cancelTarget != nullptr)
@@ -178,16 +176,16 @@ protected:
             ScopedLock<Mutex> lock (_mut);
             if (op.more && (result > 0))
             {
-                if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+                if (op.code == IoOperation::Opcode::RecvMsg)
                 {
                     ::memcpy (_buf, op.data.msg.msg->msg_iov->iov_base, result);
                 }
-                else if (op.code == static_cast<uint8_t> (IoOperation::Opcode::Recv))
+                else if (op.code == IoOperation::Opcode::Recv)
                 {
                     ::memcpy (_buf, op.data.stream.buf, result);
                 }
             }
-            if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+            if (op.code == IoOperation::Opcode::RecvMsg)
             {
                 _iovlen = op.data.msg.msg->msg_iov->iov_len;
                 _namelen = op.data.msg.msg->msg_namelen;
@@ -219,9 +217,7 @@ protected:
             --_resubmits;
             _resubmitted = ProactorThread::proactor ().submit (op, true, true);
             _rejected = ProactorThread::proactor ().submit (op, true, true);
-#ifdef JOIN_HAS_IO_URING
             ProactorThread::proactor ().flush (true);
-#endif
         }
 
         {
@@ -470,6 +466,7 @@ TEST_F (ProactorTest, stop)
         _handlerProactor = &local;
         _stopFromHandler = true;
 
+        _serverDescriptor.handle (_server.handle ());
         _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
         EXPECT_EQ (local.submit (_readOp, true, true), 0) << join::lastError.message ();
         EXPECT_EQ (_client.writeExactly ("stop", 4), 0) << join::lastError.message ();
@@ -560,6 +557,42 @@ TEST_F (ProactorTest, submit)
     IoOperation none;
     ASSERT_EQ (proactor.submit (none, true, true), -1);
     ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
+
+    int closed = ::socket (AF_UNIX, SOCK_STREAM, 0);
+    ASSERT_NE (closed, -1) << strerror (errno);
+    ASSERT_EQ (::close (closed), 0) << strerror (errno);
+    IoDescriptor closedDescriptor;
+    closedDescriptor.handle (closed);
+    _spareOp = IoOperation::makeRead (closedDescriptor, _buf, sizeof (_buf), this);
+    ASSERT_EQ (proactor.submit (_spareOp, true, true), 0) << join::lastError.message ();
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_spareOp && _result == -EBADF;
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
+
+    int silent[2];
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_STREAM, 0, silent), 0) << strerror (errno);
+    ASSERT_EQ (::write (silent[1], "x", 1), 1) << strerror (errno);
+
+    IoDescriptor silentDescriptor;
+    silentDescriptor.handle (silent[0]);
+    _spareOp = IoOperation::makeRead (silentDescriptor, _buf, sizeof (_buf), nullptr);
+    ASSERT_EQ (proactor.submit (_spareOp, true, true), 0) << join::lastError.message ();
+
+    auto deadline = std::chrono::steady_clock::now () + _timeout;
+    while ((_spareOp.state.load () == IoOperation::State::Submitted) && (std::chrono::steady_clock::now () < deadline))
+    {
+        std::this_thread::yield ();
+    }
+    ASSERT_NE (_spareOp.state.load (), IoOperation::State::Submitted);
+
+    ASSERT_EQ (proactor.detach (silentDescriptor), 0) << join::lastError.message ();
+    ASSERT_EQ (::close (silent[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (silent[1]), 0) << strerror (errno);
 
     if (_client.connect ({_host, _port}) == -1)
     {
@@ -751,6 +784,7 @@ TEST_F (ProactorTest, submit)
         }) != -1)
         {
         }
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&fill), 0) << join::lastError.message ();
 
@@ -758,17 +792,38 @@ TEST_F (ProactorTest, submit)
     ASSERT_EQ (proactor.submit (_readOp, 10s, true, true), -1);
     ASSERT_EQ (join::lastError, Errc::OutOfMemory);
 
+    struct Stopped : public CompletionHandler
+    {
+        void onCancel (IoOperation&, int result) override
+        {
+            _result = result;
+        }
+
+        int _result = 0;
+    } stopped;
+
     std::error_code errc;
     int result = 0;
-    Proactor::InvokeHandler stopThenSubmit = [&proactor, &result, &errc] () {
+    std::atomic<bool> queued{false};
+    Proactor::InvokeHandler stopThenSubmit = [&proactor, &result, &errc, &queued] () {
+        while (!queued.load (std::memory_order_acquire))
+        {
+        }
         proactor.stop ();
         result = proactor.submit (_readOp);
         errc = join::lastError;
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&stopThenSubmit, false), 0) << join::lastError.message ();
+    _invalidOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), &stopped);
+    ASSERT_EQ (proactor.submit (_invalidOp, true, false), 0) << join::lastError.message ();
+    queued.store (true, std::memory_order_release);
     th.join ();
     ASSERT_EQ (result, -1);
     ASSERT_EQ (errc, std::errc::operation_canceled);
+    ASSERT_EQ (_readOp.state.load (), IoOperation::State::Idle);
+    ASSERT_EQ (stopped._result, -ECANCELED);
+    ASSERT_EQ (_invalidOp.state.load (), IoOperation::State::Idle);
 
     ASSERT_EQ (_cancelled, &_spareOp);
     ASSERT_EQ (_spareOp.timer, 0);
@@ -786,11 +841,11 @@ TEST_F (ProactorTest, cancel)
 
     _readOp = IoOperation::makeRead (_invalidDescriptor, _buf, sizeof (_buf), this);
     ASSERT_EQ (proactor.cancel (_readOp, true, true), -1);
-    ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
+    ASSERT_EQ (join::lastError, Errc::NotFound);
 
     IoOperation none;
     ASSERT_EQ (proactor.cancel (none, true, true), -1);
-    ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
+    ASSERT_EQ (join::lastError, Errc::NotFound);
 
     if (_client.connect ({_host, _port}) == -1)
     {
@@ -802,16 +857,32 @@ TEST_F (ProactorTest, cancel)
 
     _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
     ASSERT_EQ (proactor.cancel (_readOp, true, true), -1);
-    ASSERT_EQ (join::lastError, Errc::OperationFailed);
+    ASSERT_EQ (join::lastError, Errc::NotFound);
 
     ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
 
     _spareOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
     _spareOp.state = IoOperation::State::Submitted;
+#ifdef JOIN_HAS_IO_URING
+    ASSERT_EQ (proactor.cancel (_spareOp, true, true), 0) << join::lastError.message ();
+#else
     ASSERT_EQ (proactor.cancel (_spareOp, true, true), -1);
-    ASSERT_EQ (join::lastError, Errc::InvalidParam);
+    ASSERT_EQ (join::lastError, Errc::NotFound);
+#endif
+    _spareOp.state = IoOperation::State::Idle;
 
     ASSERT_EQ (proactor.cancel (_readOp, true, true), 0) << join::lastError.message ();
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result == -ECANCELED;
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.cancel (_readOp, false, true), 0) << join::lastError.message ();
     {
         ScopedLock<Mutex> lock (_mut);
         ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
@@ -886,7 +957,12 @@ TEST_F (ProactorTest, cancel)
     _unknownDescriptor.handle (4096);
     _spareOp = IoOperation::makeRead (_unknownDescriptor, _buf, sizeof (_buf), this);
     _spareOp.state = IoOperation::State::Submitted;
+#ifdef JOIN_HAS_IO_URING
+    ASSERT_EQ (proactor.cancel (_spareOp, true, true), 0) << join::lastError.message ();
+#else
     ASSERT_EQ (proactor.cancel (_spareOp, true, true), -1);
+#endif
+    _spareOp.state = IoOperation::State::Idle;
 
     while (::send (_server.handle (), tail, sizeof (tail), MSG_DONTWAIT) > 0)
     {
@@ -938,13 +1014,49 @@ TEST_F (ProactorTest, cancel)
         }));
     }
 
+    int fds[2];
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, fds), 0) << strerror (errno);
+
+    IoDescriptor first, second;
+    first.handle (fds[0]);
+    second.handle (fds[1]);
+
+    _cancelTarget = &_readOp;
+    _cancelResult = -1;
+    _cancelled = nullptr;
+
+    _readOp = IoOperation::makePollMulti (first, POLLIN, this);
+    _spareOp = IoOperation::makePoll (second, POLLIN, this);
+    ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_spareOp, true, true), 0) << join::lastError.message ();
+
+    Proactor::InvokeHandler fill = [&fds] () {
+        ::send (fds[0], "a", 1, 0);
+        ::send (fds[1], "b", 1, 0);
+        return 0;
+    };
+    ASSERT_EQ (proactor.invoke (&fill), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _cancelled == &_readOp;
+        }));
+    }
+
+    ASSERT_EQ (_cancelResult, 0);
+
+    ASSERT_EQ (proactor.detach (first), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.detach (second), 0) << join::lastError.message ();
+    ASSERT_EQ (::close (fds[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (fds[1]), 0) << strerror (errno);
+
     _handlerProactor = nullptr;
 
     proactor.stop ();
     th.join ();
 }
 
-#ifdef JOIN_HAS_IO_URING
 /**
  * @brief Test flush.
  */
@@ -983,6 +1095,7 @@ TEST_F (ProactorTest, flush)
     th.join ();
 }
 
+#ifdef JOIN_HAS_IO_URING
 /**
  * @brief Test SQE chaining.
  */
@@ -1037,8 +1150,9 @@ TEST_F (ProactorTest, chain)
     _spareOp = IoOperation::makeSend (_serverDescriptor, "tail", 4, MSG_NOSIGNAL, this);
 
     Proactor::InvokeHandler fn = [&proactor] () {
-        ASSERT_EQ (proactor.submit (_writeOp, false), 0) << join::lastError.message ();
-        ASSERT_EQ (proactor.submit (_spareOp, true), 0) << join::lastError.message ();
+        EXPECT_EQ (proactor.submit (_writeOp, false), 0) << join::lastError.message ();
+        EXPECT_EQ (proactor.submit (_spareOp, true), 0) << join::lastError.message ();
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&fn), 0) << join::lastError.message ();
 
@@ -1144,11 +1258,13 @@ TEST_F (ProactorTest, invoke)
 
     Proactor::InvokeHandler nested = [&counter] () {
         ++counter;
+        return 0;
     };
     Proactor::InvokeHandler fn = [&proactor, &nested, &counter] () {
-        ASSERT_TRUE (proactor.isLoopThread ());
-        ASSERT_EQ (proactor.invoke (&nested), 0);
+        EXPECT_TRUE (proactor.isLoopThread ());
+        EXPECT_EQ (proactor.invoke (&nested), 0);
         ++counter;
+        return 0;
     };
 
     ASSERT_EQ (proactor.invoke (&fn), 0) << join::lastError.message ();
@@ -1279,6 +1395,7 @@ TEST_F (ProactorTest, wheel)
         proactor.wheel ().setOneShot (10ms, [&inside] () {
             ++inside;
         });
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&fn), 0) << join::lastError.message ();
 
@@ -1292,11 +1409,12 @@ TEST_F (ProactorTest, wheel)
     std::this_thread::sleep_for (30ms);
     EXPECT_EQ (inside, 2);
 
-    ssize_t id = -1;
+    int id = -1;
     Proactor::InvokeHandler interval = [&proactor, &count, &id] () {
         id = proactor.wheel ().setInterval (5ms, [&count] () {
             ++count;
         });
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&interval), 0) << join::lastError.message ();
     ASSERT_GT (id, 0);
@@ -1461,6 +1579,26 @@ TEST_F (ProactorTest, asyncPoll)
 
     ASSERT_EQ (_server.readExactly (_buf, strlen ("asyncPoll"), _timeout), 0) << join::lastError.message ();
     ASSERT_EQ (std::string (_buf, strlen ("asyncPoll")), "asyncPoll");
+
+    int fd = ::memfd_create ("asyncPoll", MFD_CLOEXEC);
+    ASSERT_NE (fd, -1) << strerror (errno);
+
+    IoDescriptor fileDescriptor;
+    fileDescriptor.handle (fd);
+    _readOp = IoOperation::makePoll (fileDescriptor, POLLIN, this);
+    ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return (_op == &_readOp) && ((_result & POLLIN) != 0);
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (ProactorThread::proactor ().detach (fileDescriptor), 0) << join::lastError.message ();
+    ASSERT_EQ (::close (fd), 0) << strerror (errno);
 }
 
 /**
@@ -1549,6 +1687,18 @@ TEST_F (ProactorTest, asyncConnect)
         _op = nullptr;
         _result = 0;
     }
+
+    _readOp = IoOperation::makeConnect (_clientDescriptor, endpoint.addr (), endpoint.length (), this);
+    ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result == -EISCONN;
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
 }
 
 /**
@@ -1556,6 +1706,10 @@ TEST_F (ProactorTest, asyncConnect)
  */
 TEST_F (ProactorTest, asyncAccept)
 {
+    _acceptor.close ();
+    ASSERT_EQ (_acceptor.create ({_host, _port}, SOCK_CLOEXEC | SOCK_NONBLOCK), 0) << join::lastError.message ();
+    _acceptorDescriptor.handle (_acceptor.handle ());
+
     ASSERT_EQ (ProactorThread::affinity (0), 0) << join::lastError.message ();
     ASSERT_EQ (ProactorThread::affinity (), 0);
     ASSERT_EQ (ProactorThread::priority (1), 0) << join::lastError.message ();
@@ -1594,6 +1748,10 @@ TEST_F (ProactorTest, asyncAccept)
  */
 TEST_F (ProactorTest, asyncAcceptMulti)
 {
+    _acceptor.close ();
+    ASSERT_EQ (_acceptor.create ({_host, _port}, SOCK_CLOEXEC | SOCK_NONBLOCK), 0) << join::lastError.message ();
+    _acceptorDescriptor.handle (_acceptor.handle ());
+
     _completions = 0;
     _readOp = IoOperation::makeAcceptMulti (_acceptorDescriptor, SOCK_NONBLOCK | SOCK_CLOEXEC, this);
 
@@ -2058,19 +2216,48 @@ TEST_F (ProactorTest, asyncRecvmsgMulti)
         _result = 0;
     }
 
+    for (int i = 0; i < 4; ++i)
+    {
+        _completions = 0;
+
+        ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
+        ASSERT_EQ (client.writeTo (payload, 0, to), 0) << join::lastError.message ();
+
+        {
+            ScopedLock<Mutex> lock (_mut);
+            ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+                return (_op == &_readOp) && (_completions == 1);
+            }));
+            ASSERT_EQ (_result, 0);
+            ASSERT_EQ (_iovlen, 0U);
+            _op = nullptr;
+        }
+    }
+
     _completions = 0;
 
     ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
-    ASSERT_EQ (client.writeTo (payload, 0, to), 0) << join::lastError.message ();
+    ASSERT_EQ (client.writeTo (payload, strlen (payload), to), static_cast<ssize_t> (strlen (payload)))
+        << join::lastError.message ();
 
     {
         ScopedLock<Mutex> lock (_mut);
         ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
             return (_op == &_readOp) && (_completions == 1);
         }));
-        ASSERT_EQ (_result, 0);
-        ASSERT_EQ (_iovlen, 0U);
+        ASSERT_EQ (_result, static_cast<int> (strlen (payload)));
         _op = nullptr;
+    }
+
+    ASSERT_EQ (ProactorThread::proactor ().cancel (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return (_op == &_readOp) && (_result == -ECANCELED);
+        }));
+        _op = nullptr;
+        _result = 0;
     }
 
     ASSERT_EQ (ProactorThread::proactor ().unregisterBufferRing (0), 0) << join::lastError.message ();
@@ -2082,19 +2269,8 @@ TEST_F (ProactorTest, asyncRecvmsgMulti)
     msg.msg_namelen = sizeof (name);
     _readOp = IoOperation::makeRecvmsgMulti (_datagramDescriptor, 1, &msg, 0, this);
 
-    ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
-    ASSERT_EQ (client.writeTo (payload, strlen (payload), to), static_cast<ssize_t> (strlen (payload)))
-        << join::lastError.message ();
-
-    {
-        ScopedLock<Mutex> lock (_mut);
-        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
-            return (_op == &_readOp) && (_completions == 1);
-        }));
-        ASSERT_EQ (_result, -EFAULT);
-        _op = nullptr;
-        _result = 0;
-    }
+    ASSERT_EQ (ProactorThread::proactor ().submit (_readOp, true, true), -1);
+    ASSERT_EQ (join::lastError, Errc::InvalidParam);
 
     int fd = ::memfd_create ("asyncRecvmsgMulti", MFD_CLOEXEC);
     ASSERT_NE (fd, -1) << strerror (errno);
@@ -2113,6 +2289,63 @@ TEST_F (ProactorTest, asyncRecvmsgMulti)
     }
 
     ASSERT_EQ (::close (fd), 0) << strerror (errno);
+
+    LocalMem::SlabAllocator<1, sizeof (_buf)> single;
+    ASSERT_EQ (ProactorThread::proactor ().registerBufferRing (2, single), 0) << join::lastError.message ();
+
+    int first[2], second[2];
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_STREAM, 0, first), 0) << strerror (errno);
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_DGRAM, 0, second), 0) << strerror (errno);
+    ASSERT_EQ (::write (first[1], "one", 3), 3) << strerror (errno);
+    ASSERT_EQ (::write (second[1], "two", 3), 3) << strerror (errno);
+
+    IoDescriptor firstDescriptor, secondDescriptor;
+    firstDescriptor.handle (first[0]);
+    secondDescriptor.handle (second[0]);
+
+    sockaddr_storage spareName = {};
+    iovec spareIov = {};
+    msghdr spareMsg = {};
+    spareMsg.msg_name = &spareName;
+    spareMsg.msg_namelen = sizeof (spareName);
+    spareMsg.msg_iov = &spareIov;
+    spareMsg.msg_iovlen = 1;
+
+    _spareResult = 0;
+    _readOp = IoOperation::makeRecvMulti (firstDescriptor, 2, 0, this);
+    _spareOp = IoOperation::makeRecvmsgMulti (secondDescriptor, 2, &spareMsg, 0, this);
+
+    Proactor::InvokeHandler fn = [] () {
+        ProactorThread::proactor ().submit (_readOp);
+        return ProactorThread::proactor ().submit (_spareOp, true);
+    };
+    ASSERT_EQ (ProactorThread::proactor ().invoke (&fn), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _spareResult == -ENOBUFS;
+        }));
+    }
+
+    ASSERT_EQ (ProactorThread::proactor ().cancel (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result == -ECANCELED;
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (ProactorThread::proactor ().detach (firstDescriptor), 0) << join::lastError.message ();
+    ASSERT_EQ (ProactorThread::proactor ().detach (secondDescriptor), 0) << join::lastError.message ();
+    ASSERT_EQ (::close (first[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (first[1]), 0) << strerror (errno);
+    ASSERT_EQ (::close (second[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (second[1]), 0) << strerror (errno);
+    ASSERT_EQ (ProactorThread::proactor ().unregisterBufferRing (2), 0) << join::lastError.message ();
 
     ASSERT_EQ (ProactorThread::proactor ().unregisterBufferRing (1), 0) << join::lastError.message ();
 }
@@ -2148,6 +2381,39 @@ TEST_F (ProactorTest, asyncSend)
     char rbuf[256] = {};
     ASSERT_EQ (_client.readExactly (rbuf, strlen (msg), _timeout), 0) << join::lastError.message ();
     ASSERT_EQ (std::string (rbuf, strlen (msg)), msg);
+
+    int fds[2];
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, fds), 0) << strerror (errno);
+
+    char chunk[4096] = {};
+    while (::send (fds[0], chunk, sizeof (chunk), 0) > 0)
+    {
+    }
+    while (::send (fds[0], chunk, 1, 0) > 0)
+    {
+    }
+
+    IoDescriptor fullDescriptor;
+    fullDescriptor.handle (fds[0]);
+    _writeOp = IoOperation::makeSend (fullDescriptor, "tail", 4, 0, this);
+    ASSERT_EQ (ProactorThread::proactor ().submit (_writeOp, true, true), 0) << join::lastError.message ();
+
+    while (::recv (fds[1], chunk, sizeof (chunk), 0) > 0)
+    {
+    }
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_writeOp && _result == 4;
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (ProactorThread::proactor ().detach (fullDescriptor), 0) << join::lastError.message ();
+    ASSERT_EQ (::close (fds[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (fds[1]), 0) << strerror (errno);
 }
 
 /**
@@ -2364,6 +2630,55 @@ TEST_F (ProactorTest, asyncRecvMulti)
     }
 
     ASSERT_EQ (::close (fd), 0) << strerror (errno);
+
+    LocalMem::SlabAllocator<1, sizeof (_buf)> single;
+    ASSERT_EQ (ProactorThread::proactor ().registerBufferRing (1, single), 0) << join::lastError.message ();
+
+    int first[2], second[2];
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_STREAM, 0, first), 0) << strerror (errno);
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_STREAM, 0, second), 0) << strerror (errno);
+    ASSERT_EQ (::write (first[1], "one", 3), 3) << strerror (errno);
+    ASSERT_EQ (::write (second[1], "two", 3), 3) << strerror (errno);
+
+    IoDescriptor firstDescriptor, secondDescriptor;
+    firstDescriptor.handle (first[0]);
+    secondDescriptor.handle (second[0]);
+
+    _spareResult = 0;
+    _readOp = IoOperation::makeRecvMulti (firstDescriptor, 1, 0, this);
+    _spareOp = IoOperation::makeRecvMulti (secondDescriptor, 1, 0, this);
+
+    Proactor::InvokeHandler fn = [] () {
+        ProactorThread::proactor ().submit (_readOp);
+        return ProactorThread::proactor ().submit (_spareOp, true);
+    };
+    ASSERT_EQ (ProactorThread::proactor ().invoke (&fn), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _spareResult == -ENOBUFS;
+        }));
+    }
+
+    ASSERT_EQ (ProactorThread::proactor ().cancel (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _op == &_readOp && _result == -ECANCELED;
+        }));
+        _op = nullptr;
+        _result = 0;
+    }
+
+    ASSERT_EQ (ProactorThread::proactor ().detach (firstDescriptor), 0) << join::lastError.message ();
+    ASSERT_EQ (ProactorThread::proactor ().detach (secondDescriptor), 0) << join::lastError.message ();
+    ASSERT_EQ (::close (first[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (first[1]), 0) << strerror (errno);
+    ASSERT_EQ (::close (second[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (second[1]), 0) << strerror (errno);
+    ASSERT_EQ (ProactorThread::proactor ().unregisterBufferRing (1), 0) << join::lastError.message ();
     ASSERT_EQ (ProactorThread::proactor ().unregisterBufferRing (0), 0) << join::lastError.message ();
 }
 
@@ -2406,6 +2721,8 @@ TEST_F (ProactorTest, onClose)
         _op = nullptr;
         _result = 0;
     }
+
+    ASSERT_EQ (ProactorThread::proactor ().detach (_serverDescriptor), 0) << join::lastError.message ();
 
     if (_client.connect ({_host, _port}) == -1)
     {
@@ -2468,6 +2785,8 @@ TEST_F (ProactorTest, onError)
         _op = nullptr;
         _result = 0;
     }
+
+    ASSERT_EQ (ProactorThread::proactor ().detach (_serverDescriptor), 0) << join::lastError.message ();
 
     if (_client.connect ({_host, _port}) == -1)
     {

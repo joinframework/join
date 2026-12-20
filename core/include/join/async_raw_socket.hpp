@@ -205,17 +205,27 @@ namespace join
          */
         int cancelConnect () noexcept
         {
-            for (auto& slot : this->_ops)
-            {
-                IoOperation* op = slot.load (std::memory_order_acquire);
-
-                if ((op != nullptr) && (static_cast<IoOperation::Opcode> (op->code) == IoOperation::Opcode::Connect))
+            typename ProactorType::InvokeHandler fn = [this] () {
+                for (auto& slot : this->_ops)
                 {
-                    return this->cancelOperation (*op);
+                    IoOperation* op = slot.load (std::memory_order_acquire);
+
+                    if ((op != nullptr) &&
+                        (static_cast<IoOperation::Opcode> (op->code) == IoOperation::Opcode::Connect))
+                    {
+                        return this->cancelOperation (*op);
+                    }
                 }
+
+                return 0;
+            };
+
+            if (this->_proactor->isRunning ())
+            {
+                return this->_proactor->invoke (&fn);
             }
 
-            return 0;
+            return fn ();
         }
 
         /**
@@ -477,7 +487,9 @@ namespace join
             if (code)
             {
                 this->cancelAll ();
+                this->_proactor->detach (*this->_descriptor);
                 this->_socket.close ();
+                this->_descriptor->handle (-1);
             }
             else
             {

@@ -163,6 +163,7 @@ uint64_t RouteManager::addRouteListener (const RouteNotify& cb)
 
     Reactor::InvokeHandler fn = [this, id, &cb] () {
         _routeListeners.emplace (id, cb);
+        return 0;
     };
     _reactor.invoke (&fn);
 
@@ -177,6 +178,7 @@ void RouteManager::removeRouteListener (uint64_t id)
 {
     Reactor::InvokeHandler fn = [this, id] () {
         _routeListeners.erase (id);
+        return 0;
     };
     _reactor.invoke (&fn);
 }

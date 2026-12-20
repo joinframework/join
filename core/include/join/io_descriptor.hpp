@@ -27,7 +27,6 @@
 
 // libjoin.
 #include <join/io_operation.hpp>
-#include <join/reactor.hpp>
 
 // C.
 #include <cstdint>
@@ -36,22 +35,231 @@
 namespace join
 {
 #ifndef JOIN_HAS_IO_URING
-    // forward declarations.
-    class BasicProactor;
+    // forward declaration.
+    template <typename IoPolicy>
+    class EpollIoBackend;
+
+    /**
+     * @brief I/O direction state of a descriptor.
+     */
+    class IoDirection final
+    {
+    public:
+        /**
+         * @brief get the first operation.
+         * @return first operation, nullptr if none.
+         */
+        IoOperation* front () const noexcept
+        {
+            return _head;
+        }
+
+        /**
+         * @brief append an operation.
+         * @param op operation.
+         */
+        void push (IoOperation& op) noexcept
+        {
+            op.next = nullptr;
+
+            if (_tail != nullptr)
+            {
+                _tail->next = &op;
+            }
+            else
+            {
+                _head = &op;
+            }
+
+            _tail = &op;
+        }
+
+        /**
+         * @brief remove the first pending operation.
+         */
+        void pop () noexcept
+        {
+            _head = _head->next;
+
+            if (_head == nullptr)
+            {
+                _tail = nullptr;
+            }
+        }
+
+        /**
+         * @brief remove an operation.
+         * @param op operation.
+         * @return true if found.
+         */
+        bool remove (IoOperation& op) noexcept
+        {
+            IoOperation* prev = nullptr;
+            IoOperation* current = _head;
+
+            while ((current != nullptr) && (current != &op))
+            {
+                prev = current;
+                current = current->next;
+            }
+
+            if (current == nullptr)
+            {
+                return false;
+            }
+
+            if (prev != nullptr)
+            {
+                prev->next = op.next;
+            }
+            else
+            {
+                _head = op.next;
+            }
+
+            if (_tail == &op)
+            {
+                _tail = prev;
+            }
+
+            return true;
+        }
+
+        /**
+         * @brief check if no operation is pending.
+         * @return true if empty.
+         */
+        bool empty () const noexcept
+        {
+            return _head == nullptr;
+        }
+
+        /**
+         * @brief check the direction readiness.
+         * @return true if ready since the last EAGAIN.
+         */
+        bool ready () const noexcept
+        {
+            return _ready;
+        }
+
+        /**
+         * @brief set the direction readiness.
+         * @param ready true if ready.
+         */
+        void ready (bool ready) noexcept
+        {
+            _ready = ready;
+        }
+
+    private:
+        /// first operation.
+        IoOperation* _head = nullptr;
+
+        /// last operation.
+        IoOperation* _tail = nullptr;
+
+        /// ready since the last EAGAIN.
+        bool _ready = true;
+    };
+
+    /**
+     * @brief I/O channel, the read and write directions of a descriptor.
+     */
+    class IoChannel final
+    {
+    public:
+        /**
+         * @brief get the read direction.
+         * @return read direction.
+         */
+        IoDirection& read () noexcept
+        {
+            return _read;
+        }
+
+        /**
+         * @brief get the write direction.
+         * @return write direction.
+         */
+        IoDirection& write () noexcept
+        {
+            return _write;
+        }
+
+        /**
+         * @brief get the direction of an operation.
+         * @param op operation.
+         * @return read or write direction.
+         */
+        IoDirection& direction (const IoOperation& op) noexcept
+        {
+            switch (op.code)
+            {
+                case IoOperation::Opcode::Poll:
+                    if ((op.data.poll.events & POLLOUT) != 0)
+                    {
+                        return _write;
+                    }
+                    break;
+
+                case IoOperation::Opcode::Connect:
+                case IoOperation::Opcode::Write:
+                case IoOperation::Opcode::SendMsg:
+                case IoOperation::Opcode::SendMsgZc:
+                case IoOperation::Opcode::Send:
+                case IoOperation::Opcode::SendZc:
+                    return _write;
+
+                case IoOperation::Opcode::Accept:
+                case IoOperation::Opcode::Read:
+                case IoOperation::Opcode::Fsync:
+                case IoOperation::Opcode::RecvMsg:
+                case IoOperation::Opcode::Recv:
+                    break;
+            }
+
+            return _read;
+        }
+
+        /**
+         * @brief check if a direction can run, the reads waiting for a pending connection.
+         * @param direction direction.
+         * @return true if the direction can run.
+         */
+        bool runnable (const IoDirection& direction) const noexcept
+        {
+            return direction.ready () && ((&direction == &_write) || (_write.front () == nullptr) ||
+                                          (_write.front ()->code != IoOperation::Opcode::Connect));
+        }
+
+        /**
+         * @brief check if no operation is pending in any direction.
+         * @return true if no operation is pending.
+         */
+        bool empty () const noexcept
+        {
+            return _read.empty () && _write.empty ();
+        }
+
+    private:
+        /// read direction.
+        IoDirection _read;
+
+        /// write direction.
+        IoDirection _write;
+    };
 #endif
 
     /**
-     * @brief proactor descriptor.
+     * @brief I/O descriptor, bound to the loop of its first operation until its handle is set again.
      */
     class IoDescriptor final
-#ifndef JOIN_HAS_IO_URING
-    : private EventHandler
-#endif
     {
     public:
         /**
          * @brief create instance.
-         * @param fd file descriptor, -1 if none.
+         * @param fd non-blocking file descriptor, -1 if none.
          */
         explicit IoDescriptor (int fd = -1) noexcept
         : _handle (fd)
@@ -84,20 +292,23 @@ namespace join
          */
         IoDescriptor& operator= (IoDescriptor&& other) = delete;
 
-#ifndef JOIN_HAS_IO_URING
         /**
          * @brief destroy instance.
          */
-        ~IoDescriptor () noexcept;
-#endif
+        ~IoDescriptor () = default;
 
         /**
          * @brief set the file descriptor.
-         * @param fd file descriptor, -1 if none.
+         * @param fd non-blocking file descriptor, -1 if none.
          */
         void handle (int fd) noexcept
         {
             _handle = fd;
+#ifndef JOIN_HAS_IO_URING
+            _events = 0;
+            _channel.read ().ready (true);
+            _channel.write ().ready (true);
+#endif
         }
 
         /**
@@ -112,120 +323,35 @@ namespace join
     private:
 #ifndef JOIN_HAS_IO_URING
         /**
-         * @brief dispatch the descriptor events.
-         * @param fd file descriptor.
-         * @param revents events reported by the reactor.
+         * @brief get the events registered with epoll.
+         * @return registered events, 0 if not registered.
          */
-        void onEvent (int fd, uint32_t revents) noexcept override;
-
-        /**
-         * @brief get the back of the queue of an operation.
-         * @param op operation.
-         * @return last queued operation.
-         */
-        IoOperation*& back (const IoOperation& op) noexcept
+        uint32_t events () const noexcept
         {
-            if (isWrite (op))
-            {
-                return _writeOps;
-            }
-
-            return _readOps;
+            return _events;
         }
 
         /**
-         * @brief queue an operation.
-         * @param op operation to queue.
-         * @return true if its queue was empty.
+         * @brief set the events registered with epoll.
+         * @param events registered events, 0 if not registered.
          */
-        bool queue (IoOperation& op) noexcept
+        void events (uint32_t events) noexcept
         {
-            IoOperation*& last = back (op);
-
-            if (last != nullptr)
-            {
-                op.next = last->next;
-                last->next = &op;
-
-                if (JOIN_LIKELY (static_cast<IoOperation::Opcode> (op.code) != IoOperation::Opcode::Connect))
-                {
-                    last = &op;
-                }
-
-                return false;
-            }
-
-            op.next = &op;
-            last = &op;
-
-            return true;
+            _events = events;
         }
 
         /**
-         * @brief remove an operation from its queue.
-         * @param op operation to remove.
-         * @return true if the operation was queued.
+         * @brief get the descriptor channel.
+         * @return descriptor channel.
          */
-        bool dequeue (IoOperation& op) noexcept
+        IoChannel& channel () noexcept
         {
-            if (op.next == nullptr)
-            {
-                return false;
-            }
-
-            IoOperation*& last = back (op);
-            IoOperation* prev = last;
-
-            while (prev->next != &op)
-            {
-                prev = prev->next;
-            }
-
-            if (prev == &op)
-            {
-                last = nullptr;
-            }
-            else
-            {
-                prev->next = op.next;
-
-                if (last == &op)
-                {
-                    last = prev;
-                }
-            }
-
-            op.next = nullptr;
-
-            return true;
+            return _channel;
         }
 
         /**
-         * @brief check if an operation requires EPOLLOUT.
-         * @param op operation.
-         * @return true for Connect, Write, SendMsg, Send and Poll without POLLIN.
-         */
-        static bool isWrite (const IoOperation& op) noexcept
-        {
-            switch (static_cast<IoOperation::Opcode> (op.code))
-            {
-                case IoOperation::Opcode::Poll:
-                    return (op.data.poll.events & POLLIN) == 0;
-                case IoOperation::Opcode::Connect:
-                case IoOperation::Opcode::Write:
-                case IoOperation::Opcode::SendMsg:
-                case IoOperation::Opcode::SendMsgZc:
-                case IoOperation::Opcode::Send:
-                case IoOperation::Opcode::SendZc:
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        /**
-         * @brief insert the descriptor in a pending list.
-         * @param head list head.
+         * @brief link descriptor to the pending descriptor list.
+         * @param head first pending descriptor.
          */
         void link (IoDescriptor*& head) noexcept
         {
@@ -241,8 +367,8 @@ namespace join
         }
 
         /**
-         * @brief remove the descriptor from a pending list.
-         * @param head list head.
+         * @brief unlink descriptor from the pending descriptor list.
+         * @param head first pending descriptor.
          */
         void unlink (IoDescriptor*& head) noexcept
         {
@@ -260,29 +386,17 @@ namespace join
                 _next->_prev = _prev;
             }
         }
-
-        /**
-         * @brief check if both queues are empty.
-         * @return true if both queues are empty.
-         */
-        bool empty () const noexcept
-        {
-            return (_readOps == nullptr) && (_writeOps == nullptr);
-        }
 #endif
 
         /// file descriptor.
         int _handle = -1;
 
 #ifndef JOIN_HAS_IO_URING
-        /// serving proactor.
-        BasicProactor* _proactor = nullptr;
+        /// events registered with epoll.
+        uint32_t _events = 0;
 
-        /// read queue.
-        IoOperation* _readOps = nullptr;
-
-        /// write queue.
-        IoOperation* _writeOps = nullptr;
+        /// pending operations and readiness by direction.
+        IoChannel _channel;
 
         /// previous pending descriptor.
         IoDescriptor* _prev = nullptr;
@@ -290,8 +404,9 @@ namespace join
         /// next pending descriptor.
         IoDescriptor* _next = nullptr;
 
-        /// friendship with proactor.
-        friend class BasicProactor;
+        /// friendship with epoll I/O backend.
+        template <typename>
+        friend class EpollIoBackend;
 #endif
     };
 }

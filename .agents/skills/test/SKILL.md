@@ -14,6 +14,8 @@ build/<compiler>/<kind>/<module>/tests/<name>.gtest --gtest_filter='Suite.test' 
 
 `tsan` for races, atomics, reactor/proactor; `asan` for memory, UB, lifetimes. Repeat flaky or concurrent tests under `tsan` before calling them fixed. The `tsan`/`asan` test presets set `TSAN_OPTIONS`/`ASAN_OPTIONS`/`UBSAN_OPTIONS` (`CMakePresets.json`): export the same values when running a binary directly.
 
+gcc `tsan` failing almost every test with `FATAL: ThreadSanitizer: unexpected memory mapping` is gcc's libtsan rejecting the kernel's address randomization, not a test failure: rerun with ASLR disabled, `setarch -R ctest --preset gcc-tsan ...` (also inside the CI image). clang `tsan` is not affected.
+
 ## What CI tests on every PR
 
 gcc and clang x amd64 and arm64, in `joinframework/join-ci` (`--privileged`, IPv6): `release` then `debug` ctest; on amd64 `gcovr` coverage, then `tsan` and `asan`. Coverage is generated for gcc and clang, but only the gcc report is published (`deploy-coverage`, which can fail the run).

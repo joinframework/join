@@ -207,7 +207,9 @@ namespace join
                 // LCOV_EXCL_START
                 this->releaseOperation (connect);
                 this->cancelAll ();
+                this->_proactor->detach (*this->_descriptor);
                 this->_socket.close ();
+                this->_descriptor->handle (-1);
                 return -1;
                 // LCOV_EXCL_STOP
             }
@@ -515,7 +517,7 @@ namespace join
 
             write->writeHandler = std::move (handler);
 
-            if constexpr (has_zero_copy_v<Protocol> && has_fixed_buffer_v<ProactorType>)
+            if constexpr (has_zero_copy_v<Protocol> && has_fixed_buffer_v<typename ProactorType::IoPolicy>)
             {
                 if (this->_proactor->fixedBuffer ().owns (data, size))
                 {
@@ -614,7 +616,7 @@ namespace join
             write->iov.iov_len = size;
             write->deadline = deadline;
 
-            if constexpr (has_zero_copy_v<Protocol> && has_fixed_buffer_v<ProactorType>)
+            if constexpr (has_zero_copy_v<Protocol> && has_fixed_buffer_v<typename ProactorType::IoPolicy>)
             {
                 if (this->_proactor->fixedBuffer ().owns (data, size))
                 {

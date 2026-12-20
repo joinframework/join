@@ -1214,10 +1214,10 @@ namespace join
          * @brief get the wait timeout, to be called by the event loop.
          * @param wheel wheel to check.
          * @param ts timeout storage.
-         * @return ts filled with the time until the wheel has work, nullptr if no timer is armed.
+         * @return ts, nullptr if no timer is armed.
          */
-        template <class Wheel, class Timespec>
-        static Timespec* timeout (const Wheel& wheel, Timespec& ts) noexcept
+        template <class Wheel>
+        static timespec* timeout (const Wheel& wheel, timespec& ts) noexcept
         {
             const std::chrono::nanoseconds next = wheel.next ();
 
@@ -1226,8 +1226,7 @@ namespace join
                 return nullptr;
             }
 
-            ts.tv_sec = next.count () / 1'000'000'000;
-            ts.tv_nsec = next.count () % 1'000'000'000;
+            ts = toTimespec (next);
 
             return &ts;
         }

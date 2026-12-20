@@ -41,18 +41,23 @@ namespace join
     template <class ClockPolicy>
     class BasicStats;
 
-#ifdef JOIN_HAS_IO_URING
     struct IoDefaultPolicy;
+    struct CompletionVisitor;
 
+    template <typename Backend, typename Visitor>
+    class BasicIoLoop;
+
+#ifdef JOIN_HAS_IO_URING
     template <typename IoPolicy>
-    class BasicProactor;
+    class UringIoBackend;
 
-    template <class ClockPolicy, class ProactorType = BasicProactor<IoDefaultPolicy>>
+    template <class ClockPolicy, class ProactorType = BasicIoLoop<UringIoBackend<IoDefaultPolicy>, CompletionVisitor>>
     class BasicTimer;
 #else
-    class BasicProactor;
+    template <typename IoPolicy>
+    class EpollIoBackend;
 
-    template <class ClockPolicy, class ProactorType = BasicProactor>
+    template <class ClockPolicy, class ProactorType = BasicIoLoop<EpollIoBackend<IoDefaultPolicy>, CompletionVisitor>>
     class BasicTimer;
 #endif
 

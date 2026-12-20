@@ -120,6 +120,7 @@ namespace join
         {
             typename ProactorType::InvokeHandler fn = [this] () {
                 cancel ();
+                return 0;
             };
             Backoff backoff;
 
@@ -138,6 +139,7 @@ namespace join
             }
             while (!_proactor->isLoopThread () && pending (_acceptOp.op));
 
+            _proactor->detach (_descriptor);
             _acceptor.close ();
             _descriptor.handle (-1);
         }
@@ -232,7 +234,7 @@ namespace join
 
             if (_proactor->cancel (_acceptOp.op, true, true) == -1)
             {
-                return (lastError == Errc::OperationFailed) ? 0 : -1;
+                return (lastError == Errc::NotFound) ? 0 : -1;
             }
 
             return 0;

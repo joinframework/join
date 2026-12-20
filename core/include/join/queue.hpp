@@ -678,7 +678,7 @@ namespace join
 
                 if (seq == head)
                 {
-                    if (JOIN_LIKELY (sync._head.compare_exchange_weak (head, head + 1, std::memory_order_acquire,
+                    if (JOIN_LIKELY (sync._head.compare_exchange_weak (head, head + 1, std::memory_order_seq_cst,
                                                                        std::memory_order_relaxed)))
                     {
                         slot->data = element;

@@ -274,6 +274,7 @@ TEST_F (AsyncFileTest, close)
 
     Proactor::InvokeHandler fn = [&file2] () {
         file2.close ();
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&fn), 0) << join::lastError.message ();
     ASSERT_FALSE (file2.opened ());
@@ -322,6 +323,7 @@ TEST_F (AsyncFileTest, asyncRead)
                 ++failed;
             }
         }
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&fn), 0) << join::lastError.message ();
     ASSERT_EQ (failed, 1);
@@ -377,6 +379,7 @@ TEST_F (AsyncFileTest, asyncWrite)
                 ++failed;
             }
         }
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&fn), 0) << join::lastError.message ();
     ASSERT_EQ (failed, 1);
@@ -421,6 +424,7 @@ TEST_F (AsyncFileTest, asyncFsync)
                 ++failed;
             }
         }
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&fn), 0) << join::lastError.message ();
     ASSERT_EQ (failed, 1);

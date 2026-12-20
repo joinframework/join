@@ -59,46 +59,55 @@ namespace join
     template <class Protocol>
     class BasicSocketStream;
 
-#ifdef JOIN_HAS_IO_URING
     struct IoDefaultPolicy;
+    struct CompletionVisitor;
 
+    template <typename Backend, typename Visitor>
+    class BasicIoLoop;
+
+#ifdef JOIN_HAS_IO_URING
     template <typename IoPolicy>
-    class BasicProactor;
+    class UringIoBackend;
 
-    template <class Protocol, class ProactorType = BasicProactor<IoDefaultPolicy>,
+    template <class Protocol, class ProactorType = BasicIoLoop<UringIoBackend<IoDefaultPolicy>, CompletionVisitor>,
               class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor<IoDefaultPolicy>,
+    template <class Protocol, class ProactorType = BasicIoLoop<UringIoBackend<IoDefaultPolicy>, CompletionVisitor>,
               class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncRawSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor<IoDefaultPolicy>,
+    template <class Protocol, class ProactorType = BasicIoLoop<UringIoBackend<IoDefaultPolicy>, CompletionVisitor>,
               class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncDatagramSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor<IoDefaultPolicy>,
+    template <class Protocol, class ProactorType = BasicIoLoop<UringIoBackend<IoDefaultPolicy>, CompletionVisitor>,
               class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncStreamSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor<IoDefaultPolicy>>
+    template <class Protocol, class ProactorType = BasicIoLoop<UringIoBackend<IoDefaultPolicy>, CompletionVisitor>>
     class BasicAsyncStreamAcceptor;
 #else
-    class BasicProactor;
+    template <typename IoPolicy>
+    class EpollIoBackend;
 
-    template <class Protocol, class ProactorType = BasicProactor, class Allocator = typename Protocol::AsyncAllocator>
+    template <class Protocol, class ProactorType = BasicIoLoop<EpollIoBackend<IoDefaultPolicy>, CompletionVisitor>,
+              class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor, class Allocator = typename Protocol::AsyncAllocator>
+    template <class Protocol, class ProactorType = BasicIoLoop<EpollIoBackend<IoDefaultPolicy>, CompletionVisitor>,
+              class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncRawSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor, class Allocator = typename Protocol::AsyncAllocator>
+    template <class Protocol, class ProactorType = BasicIoLoop<EpollIoBackend<IoDefaultPolicy>, CompletionVisitor>,
+              class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncDatagramSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor, class Allocator = typename Protocol::AsyncAllocator>
+    template <class Protocol, class ProactorType = BasicIoLoop<EpollIoBackend<IoDefaultPolicy>, CompletionVisitor>,
+              class Allocator = typename Protocol::AsyncAllocator>
     class BasicAsyncStreamSocket;
 
-    template <class Protocol, class ProactorType = BasicProactor>
+    template <class Protocol, class ProactorType = BasicIoLoop<EpollIoBackend<IoDefaultPolicy>, CompletionVisitor>>
     class BasicAsyncStreamAcceptor;
 #endif
 

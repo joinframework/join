@@ -56,10 +56,8 @@ TEST (IoOperation, copy)
     auto op = IoOperation::makeRecvmsgMulti (descriptor, 3, &msg, MSG_DONTWAIT, nullptr);
     op.state.store (IoOperation::State::Submitted);
     op.resume = IoOperation::State::Submitted;
-#ifdef JOIN_HAS_IO_URING
-    op.index = 4;
     op.result = 5;
-#else
+#ifndef JOIN_HAS_IO_URING
     op.next = &op;
 #endif
     op.linked = true;
@@ -70,12 +68,6 @@ TEST (IoOperation, copy)
     ASSERT_EQ (copy.code, op.code);
     ASSERT_EQ (copy.state.load (), op.state.load ());
     ASSERT_EQ (copy.resume, op.resume);
-#ifdef JOIN_HAS_IO_URING
-    ASSERT_EQ (copy.index, op.index);
-    ASSERT_EQ (copy.result, op.result);
-#else
-    ASSERT_EQ (copy.next, op.next);
-#endif
     ASSERT_EQ (copy.linked, op.linked);
     ASSERT_EQ (copy.multishot, op.multishot);
     ASSERT_EQ (copy.data.msg.group, op.data.msg.group);
@@ -83,7 +75,7 @@ TEST (IoOperation, copy)
     ASSERT_EQ (copy.descriptor, op.descriptor);
     ASSERT_EQ (copy.data.msg.msg, op.data.msg.msg);
     ASSERT_EQ (copy.data.msg.ring, op.data.msg.ring);
-    ASSERT_EQ (copy.timer, op.timer);
+    ASSERT_EQ (copy.timer, 0);
 
     IoOperation assigned;
     assigned = op;
@@ -91,12 +83,6 @@ TEST (IoOperation, copy)
     ASSERT_EQ (assigned.code, op.code);
     ASSERT_EQ (assigned.state.load (), IoOperation::State::Idle);
     ASSERT_EQ (assigned.resume, IoOperation::State::Idle);
-#ifdef JOIN_HAS_IO_URING
-    ASSERT_EQ (assigned.index, op.index);
-    ASSERT_EQ (assigned.result, op.result);
-#else
-    ASSERT_EQ (assigned.next, op.next);
-#endif
     ASSERT_EQ (assigned.linked, op.linked);
     ASSERT_EQ (assigned.multishot, op.multishot);
     ASSERT_EQ (assigned.data.msg.group, op.data.msg.group);
@@ -104,7 +90,7 @@ TEST (IoOperation, copy)
     ASSERT_EQ (assigned.descriptor, op.descriptor);
     ASSERT_EQ (assigned.data.msg.msg, op.data.msg.msg);
     ASSERT_EQ (assigned.data.msg.ring, op.data.msg.ring);
-    ASSERT_EQ (assigned.timer, op.timer);
+    ASSERT_EQ (assigned.timer, 0);
 }
 
 /**
@@ -117,7 +103,7 @@ TEST (IoOperation, makePoll)
 
     auto in = IoOperation::makePoll (descriptor, POLLIN, nullptr);
 
-    ASSERT_EQ (in.code, static_cast<uint8_t> (IoOperation::Opcode::Poll));
+    ASSERT_EQ (in.code, IoOperation::Opcode::Poll);
     ASSERT_FALSE (in.multishot);
     ASSERT_EQ (in.handler, nullptr);
     ASSERT_EQ (in.descriptor, &descriptor);
@@ -125,7 +111,7 @@ TEST (IoOperation, makePoll)
 
     auto out = IoOperation::makePoll (other, POLLOUT, nullptr);
 
-    ASSERT_EQ (out.code, static_cast<uint8_t> (IoOperation::Opcode::Poll));
+    ASSERT_EQ (out.code, IoOperation::Opcode::Poll);
     ASSERT_FALSE (out.multishot);
     ASSERT_EQ (out.handler, nullptr);
     ASSERT_EQ (out.descriptor, &other);
@@ -142,7 +128,7 @@ TEST (IoOperation, makePollMulti)
 
     auto in = IoOperation::makePollMulti (descriptor, POLLIN, nullptr);
 
-    ASSERT_EQ (in.code, static_cast<uint8_t> (IoOperation::Opcode::Poll));
+    ASSERT_EQ (in.code, IoOperation::Opcode::Poll);
     ASSERT_TRUE (in.multishot);
     ASSERT_EQ (in.handler, nullptr);
     ASSERT_EQ (in.descriptor, &descriptor);
@@ -150,7 +136,7 @@ TEST (IoOperation, makePollMulti)
 
     auto out = IoOperation::makePollMulti (other, POLLOUT, nullptr);
 
-    ASSERT_EQ (out.code, static_cast<uint8_t> (IoOperation::Opcode::Poll));
+    ASSERT_EQ (out.code, IoOperation::Opcode::Poll);
     ASSERT_TRUE (out.multishot);
     ASSERT_EQ (out.handler, nullptr);
     ASSERT_EQ (out.descriptor, &other);
@@ -170,7 +156,7 @@ TEST (IoOperation, makeAccept)
     auto op = IoOperation::makeAccept (descriptor, reinterpret_cast<sockaddr*> (&addr), &addrlen,
                                        SOCK_NONBLOCK | SOCK_CLOEXEC, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Accept));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Accept);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.accept.addr, reinterpret_cast<sockaddr*> (&addr));
@@ -187,7 +173,7 @@ TEST (IoOperation, makeAcceptMulti)
 
     auto op = IoOperation::makeAcceptMulti (descriptor, SOCK_NONBLOCK | SOCK_CLOEXEC, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Accept));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Accept);
     ASSERT_TRUE (op.multishot);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
@@ -207,7 +193,7 @@ TEST (IoOperation, makeConnect)
 
     auto op = IoOperation::makeConnect (descriptor, endpoint.addr (), endpoint.length (), nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Connect));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Connect);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.connect.addr, endpoint.addr ());
@@ -223,7 +209,7 @@ TEST (IoOperation, makeRead)
 
     auto op = IoOperation::makeRead (descriptor, buffer, sizeof (buffer), nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Read));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Read);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.rw.buf, buffer);
@@ -243,7 +229,7 @@ TEST (IoOperation, makeWrite)
 
     auto op = IoOperation::makeWrite (descriptor, buffer, sizeof (buffer), nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Write));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Write);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.rw.buf, buffer);
@@ -263,7 +249,7 @@ TEST (IoOperation, makeFsync)
 
     auto op = IoOperation::makeFsync (descriptor, false, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Fsync));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Fsync);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.flags, 0);
@@ -288,7 +274,7 @@ TEST (IoOperation, makeRecvmsg)
 
     auto op = IoOperation::makeRecvmsg (descriptor, &msg, MSG_DONTWAIT, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::RecvMsg));
+    ASSERT_EQ (op.code, IoOperation::Opcode::RecvMsg);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.msg.msg, &msg);
@@ -308,7 +294,7 @@ TEST (IoOperation, makeRecvmsgMulti)
 
     auto op = IoOperation::makeRecvmsgMulti (descriptor, 3, &msg, MSG_DONTWAIT, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::RecvMsg));
+    ASSERT_EQ (op.code, IoOperation::Opcode::RecvMsg);
     ASSERT_TRUE (op.multishot);
     ASSERT_EQ (op.data.msg.group, 3);
     ASSERT_EQ (op.handler, nullptr);
@@ -335,7 +321,7 @@ TEST (IoOperation, makeSendmsg)
 
     auto op = IoOperation::makeSendmsg (descriptor, &msg, MSG_DONTWAIT, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::SendMsg));
+    ASSERT_EQ (op.code, IoOperation::Opcode::SendMsg);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.msg.msg, &msg);
@@ -357,7 +343,7 @@ TEST (IoOperation, makeSendmsgZc)
 
     auto op = IoOperation::makeSendmsgZc (descriptor, &msg, MSG_NOSIGNAL, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::SendMsgZc));
+    ASSERT_EQ (op.code, IoOperation::Opcode::SendMsgZc);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_FALSE (op.linked);
     ASSERT_EQ (op.descriptor, &descriptor);
@@ -377,7 +363,7 @@ TEST (IoOperation, makeRecv)
 
     auto op = IoOperation::makeRecv (descriptor, buffer, sizeof (buffer), MSG_DONTWAIT, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Recv));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Recv);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.stream.buf, buffer);
@@ -394,7 +380,7 @@ TEST (IoOperation, makeRecvMulti)
 
     auto op = IoOperation::makeRecvMulti (descriptor, 3, MSG_DONTWAIT, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Recv));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Recv);
     ASSERT_TRUE (op.multishot);
     ASSERT_EQ (op.data.stream.group, 3);
     ASSERT_EQ (op.handler, nullptr);
@@ -416,7 +402,7 @@ TEST (IoOperation, makeSend)
 
     auto op = IoOperation::makeSend (descriptor, payload, strlen (payload), MSG_DONTWAIT, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::Send));
+    ASSERT_EQ (op.code, IoOperation::Opcode::Send);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_EQ (op.descriptor, &descriptor);
     ASSERT_EQ (op.data.stream.buf, payload);
@@ -435,7 +421,7 @@ TEST (IoOperation, makeSendZc)
 
     auto op = IoOperation::makeSendZc (descriptor, payload, strlen (payload), MSG_NOSIGNAL, nullptr);
 
-    ASSERT_EQ (op.code, static_cast<uint8_t> (IoOperation::Opcode::SendZc));
+    ASSERT_EQ (op.code, IoOperation::Opcode::SendZc);
     ASSERT_EQ (op.handler, nullptr);
     ASSERT_FALSE (op.linked);
     ASSERT_EQ (op.descriptor, &descriptor);

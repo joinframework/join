@@ -953,9 +953,10 @@ TEST_F (UnixAsyncDatagramSocket, asyncRead)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed] () {
-        ASSERT_EQ (timed.asyncRead (nullptr, _buf, sizeof (_buf), std::chrono::steady_clock::now () + 10s, true, true),
+        EXPECT_EQ (timed.asyncRead (nullptr, _buf, sizeof (_buf), std::chrono::steady_clock::now () + 10s, true, true),
                    -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 
@@ -1041,10 +1042,11 @@ TEST_F (UnixAsyncDatagramSocket, asyncReadFrom)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed] () {
-        ASSERT_EQ (timed.asyncReadFrom (nullptr, _buf, sizeof (_buf), _from, std::chrono::steady_clock::now () + 10s,
+        EXPECT_EQ (timed.asyncReadFrom (nullptr, _buf, sizeof (_buf), _from, std::chrono::steady_clock::now () + 10s,
                                         nullptr, 0, true, true),
                    -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 
@@ -1194,8 +1196,9 @@ TEST_F (UnixAsyncDatagramSocket, asyncWrite)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed] () {
-        ASSERT_EQ (timed.asyncWrite (nullptr, "hello", 5, std::chrono::steady_clock::now () + 10s, true, true), -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (timed.asyncWrite (nullptr, "hello", 5, std::chrono::steady_clock::now () + 10s, true, true), -1);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 
@@ -1263,10 +1266,11 @@ TEST_F (UnixAsyncDatagramSocket, asyncWriteTo)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed, &dest] () {
-        ASSERT_EQ (timed.asyncWriteTo (nullptr, "hello", 5, dest, std::chrono::steady_clock::now () + 10s, nullptr, 0,
+        EXPECT_EQ (timed.asyncWriteTo (nullptr, "hello", 5, dest, std::chrono::steady_clock::now () + 10s, nullptr, 0,
                                        true, true),
                    -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 

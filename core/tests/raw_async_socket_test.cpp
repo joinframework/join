@@ -744,9 +744,10 @@ TEST_F (RawAsyncSocket, asyncRead)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed] () {
-        ASSERT_EQ (timed.asyncRead (nullptr, _buf, sizeof (_buf), std::chrono::steady_clock::now () + 10s, true, true),
+        EXPECT_EQ (timed.asyncRead (nullptr, _buf, sizeof (_buf), std::chrono::steady_clock::now () + 10s, true, true),
                    -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 
@@ -857,10 +858,11 @@ TEST_F (RawAsyncSocket, asyncWrite)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed] () {
-        ASSERT_EQ (timed.asyncWrite (nullptr, reinterpret_cast<char*> (&_packet), sizeof (_packet),
+        EXPECT_EQ (timed.asyncWrite (nullptr, reinterpret_cast<char*> (&_packet), sizeof (_packet),
                                      std::chrono::steady_clock::now () + 10s, true, true),
                    -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 

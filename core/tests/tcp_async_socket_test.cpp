@@ -1168,6 +1168,10 @@ TEST_F (TcpAsyncSocket, cancelConnect)
 {
     Tcp::AsyncSocket client;
 
+    Proactor idle;
+    Tcp::AsyncSocket parked (idle);
+    ASSERT_EQ (parked.cancelConnect (), 0) << join::lastError.message ();
+
     ASSERT_EQ (client.cancelConnect (), 0) << join::lastError.message ();
     ASSERT_EQ (client.open (), 0) << join::lastError.message ();
     ASSERT_EQ (client.cancelConnect (), 0) << join::lastError.message ();
@@ -1398,8 +1402,9 @@ TEST_F (TcpAsyncSocket, asyncConnect)
     Tcp::AsyncSocket refused;
 
     Proactor::InvokeHandler connectRead = [&refused] () {
-        ASSERT_EQ (refused.asyncConnect (onConnect, Tcp::Endpoint (_host, 1)), 0) << join::lastError.message ();
-        ASSERT_NE (refused.asyncRead (nullptr, _buf, sizeof (_buf)), -1) << join::lastError.message ();
+        EXPECT_EQ (refused.asyncConnect (onConnect, Tcp::Endpoint (_host, 1)), 0) << join::lastError.message ();
+        EXPECT_NE (refused.asyncRead (nullptr, _buf, sizeof (_buf)), -1) << join::lastError.message ();
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&connectRead), 0) << join::lastError.message ();
 
@@ -1414,8 +1419,9 @@ TEST_F (TcpAsyncSocket, asyncConnect)
     ASSERT_FALSE (refused.opened ());
 
     Proactor::InvokeHandler connectWait = [&refused] () {
-        ASSERT_EQ (refused.asyncConnect (onConnect, Tcp::Endpoint (_host, 1)), 0) << join::lastError.message ();
-        ASSERT_NE (refused.asyncWait (nullptr, true, false), -1) << join::lastError.message ();
+        EXPECT_EQ (refused.asyncConnect (onConnect, Tcp::Endpoint (_host, 1)), 0) << join::lastError.message ();
+        EXPECT_NE (refused.asyncWait (nullptr, true, false), -1) << join::lastError.message ();
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&connectWait), 0) << join::lastError.message ();
 
@@ -1430,9 +1436,10 @@ TEST_F (TcpAsyncSocket, asyncConnect)
     ASSERT_FALSE (refused.opened ());
 
     Proactor::InvokeHandler waitConnect = [&refused] () {
-        ASSERT_EQ (refused.open (Tcp::v6 ()), 0) << join::lastError.message ();
-        ASSERT_NE (refused.asyncWait (nullptr, false, true), -1) << join::lastError.message ();
-        ASSERT_EQ (refused.asyncConnect (onConnect, Tcp::Endpoint (_host, 1)), 0) << join::lastError.message ();
+        EXPECT_EQ (refused.open (Tcp::v6 ()), 0) << join::lastError.message ();
+        EXPECT_NE (refused.asyncWait (nullptr, false, true), -1) << join::lastError.message ();
+        EXPECT_EQ (refused.asyncConnect (onConnect, Tcp::Endpoint (_host, 1)), 0) << join::lastError.message ();
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&waitConnect), 0) << join::lastError.message ();
 
@@ -1476,8 +1483,8 @@ TEST_F (TcpAsyncSocket, asyncConnect)
     std::error_code readCode;
 
     Proactor::InvokeHandler timedRead = [&timed, &readCode] () {
-        ASSERT_EQ (timed.asyncConnect (onConnect, {_blackhole, _port}, 50ms), 0) << join::lastError.message ();
-        ASSERT_NE (timed.asyncRead (
+        EXPECT_EQ (timed.asyncConnect (onConnect, {_blackhole, _port}, 50ms), 0) << join::lastError.message ();
+        EXPECT_NE (timed.asyncRead (
                        [&readCode] (const std::error_code& ec, [[maybe_unused]] const char* data,
                                     [[maybe_unused]] size_t size, [[maybe_unused]] bool more) {
                            ScopedLock<Mutex> lock (_mut);
@@ -1487,6 +1494,7 @@ TEST_F (TcpAsyncSocket, asyncConnect)
                        _buf, sizeof (_buf)),
                    -1)
             << join::lastError.message ();
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&timedRead), 0) << join::lastError.message ();
 
@@ -1822,9 +1830,10 @@ TEST_F (TcpAsyncSocket, asyncRead)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed] () {
-        ASSERT_EQ (timed.asyncRead (nullptr, _buf, sizeof (_buf), std::chrono::steady_clock::now () + 10s, true, true),
+        EXPECT_EQ (timed.asyncRead (nullptr, _buf, sizeof (_buf), std::chrono::steady_clock::now () + 10s, true, true),
                    -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 
@@ -2108,8 +2117,9 @@ TEST_F (TcpAsyncSocket, asyncWrite)
     }
 
     Proactor::InvokeHandler linkTimed = [&timed] () {
-        ASSERT_EQ (timed.asyncWrite (nullptr, "hello", 5, std::chrono::steady_clock::now () + 10s, true, true), -1);
-        ASSERT_EQ (join::lastError, Errc::InvalidParam);
+        EXPECT_EQ (timed.asyncWrite (nullptr, "hello", 5, std::chrono::steady_clock::now () + 10s, true, true), -1);
+        EXPECT_EQ (join::lastError, Errc::InvalidParam);
+        return 0;
     };
     ASSERT_EQ (ProactorThread::proactor ().invoke (&linkTimed), 0) << join::lastError.message ();
 
@@ -2474,6 +2484,7 @@ TEST_F (TcpAsyncSocket, closeFromReadHandler)
     }
 
     Proactor::InvokeHandler barrier = [] () {
+        return 0;
     };
     ASSERT_EQ (join::ProactorThread::proactor ().invoke (&barrier), 0) << join::lastError.message ();
     ASSERT_TRUE (client.connecting ());

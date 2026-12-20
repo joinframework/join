@@ -130,16 +130,6 @@ TEST (IoPolicy, has_spin_v)
 }
 
 /**
- * @brief Test is_default_v trait.
- */
-TEST (IoPolicy, is_default_v)
-{
-    ASSERT_TRUE (join::is_default_v<join::IoDefaultPolicy>);
-    ASSERT_FALSE (join::is_default_v<join::IoHybridPolicy>);
-    ASSERT_FALSE (join::is_default_v<join::IoSqpollPolicy>);
-}
-
-/**
  * @brief Test spin_ns_v trait.
  */
 TEST (IoPolicy, spin_ns_v)
