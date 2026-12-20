@@ -53,8 +53,8 @@ using join::Mutex;
 using join::Condition;
 using join::ScopedLock;
 using join::Thread;
-using join::HybridProactor;
-using join::HybridProactorThread;
+using HybridProactor = join::BasicProactor<join::IoHybridPolicy>;
+using HybridProactorThread = join::BasicProactorThread<join::IoHybridPolicy>;
 using join::IoOperation;
 using join::IoDescriptor;
 using join::CompletionHandler;
@@ -161,16 +161,16 @@ protected:
             ScopedLock<Mutex> lock (_mut);
             if (op.more && (result > 0))
             {
-                if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+                if (op.code == IoOperation::Opcode::RecvMsg)
                 {
                     ::memcpy (_buf, op.data.msg.msg->msg_iov->iov_base, result);
                 }
-                else if (op.code == static_cast<uint8_t> (IoOperation::Opcode::Recv))
+                else if (op.code == IoOperation::Opcode::Recv)
                 {
                     ::memcpy (_buf, op.data.stream.buf, result);
                 }
             }
-            if (op.code == static_cast<uint8_t> (IoOperation::Opcode::RecvMsg))
+            if (op.code == IoOperation::Opcode::RecvMsg)
             {
                 _iovlen = op.data.msg.msg->msg_iov->iov_len;
                 _namelen = op.data.msg.msg->msg_namelen;
@@ -623,6 +623,7 @@ TEST_F (HybridProactorTest, submit)
         }) != -1)
         {
         }
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&fill), 0) << join::lastError.message ();
 
@@ -636,6 +637,7 @@ TEST_F (HybridProactorTest, submit)
         proactor.stop ();
         result = proactor.submit (_readOp);
         errc = join::lastError;
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&stopThenSubmit, false), 0) << join::lastError.message ();
     th.join ();
@@ -658,11 +660,11 @@ TEST_F (HybridProactorTest, cancel)
 
     _readOp = IoOperation::makeRead (_invalidDescriptor, _buf, sizeof (_buf), this);
     ASSERT_EQ (proactor.cancel (_readOp, true, true), -1);
-    ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
+    ASSERT_EQ (join::lastError, Errc::NotFound);
 
     IoOperation none;
     ASSERT_EQ (proactor.cancel (none, true, true), -1);
-    ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
+    ASSERT_EQ (join::lastError, Errc::NotFound);
 
     if (_client.connect ({_host, _port}) == -1)
     {
@@ -674,14 +676,14 @@ TEST_F (HybridProactorTest, cancel)
 
     _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
     ASSERT_EQ (proactor.cancel (_readOp, true, true), -1);
-    ASSERT_EQ (join::lastError, Errc::OperationFailed);
+    ASSERT_EQ (join::lastError, Errc::NotFound);
 
     ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
 
     _spareOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
     _spareOp.state = IoOperation::State::Submitted;
-    ASSERT_EQ (proactor.cancel (_spareOp, true, true), -1);
-    ASSERT_EQ (join::lastError, Errc::InvalidParam);
+    ASSERT_EQ (proactor.cancel (_spareOp, true, true), 0) << join::lastError.message ();
+    _spareOp.state = IoOperation::State::Idle;
 
     ASSERT_EQ (proactor.cancel (_readOp, true, true), 0) << join::lastError.message ();
     {
@@ -717,6 +719,43 @@ TEST_F (HybridProactorTest, cancel)
     }
 
     ASSERT_EQ (_cancelResult, 0);
+    int fds[2];
+    ASSERT_EQ (::socketpair (AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, fds), 0) << strerror (errno);
+
+    IoDescriptor first, second;
+    first.handle (fds[0]);
+    second.handle (fds[1]);
+
+    _cancelTarget = &_readOp;
+    _cancelResult = -1;
+    _cancelled = nullptr;
+
+    _readOp = IoOperation::makePollMulti (first, POLLIN, this);
+    _spareOp = IoOperation::makePoll (second, POLLIN, this);
+    ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_spareOp, true, true), 0) << join::lastError.message ();
+
+    HybridProactor::InvokeHandler fill = [&fds] () {
+        ::send (fds[0], "a", 1, 0);
+        ::send (fds[1], "b", 1, 0);
+        return 0;
+    };
+    ASSERT_EQ (proactor.invoke (&fill), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return _cancelled == &_readOp;
+        }));
+    }
+
+    ASSERT_EQ (_cancelResult, 0);
+
+    ASSERT_EQ (proactor.detach (first), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.detach (second), 0) << join::lastError.message ();
+    ASSERT_EQ (::close (fds[0]), 0) << strerror (errno);
+    ASSERT_EQ (::close (fds[1]), 0) << strerror (errno);
+
     _handlerProactor = nullptr;
 
     proactor.stop ();
@@ -815,8 +854,9 @@ TEST_F (HybridProactorTest, chain)
     _spareOp = IoOperation::makeSend (_serverDescriptor, "tail", 4, MSG_NOSIGNAL, this);
 
     HybridProactor::InvokeHandler fn = [&proactor] () {
-        ASSERT_EQ (proactor.submit (_writeOp, false), 0) << join::lastError.message ();
-        ASSERT_EQ (proactor.submit (_spareOp, true), 0) << join::lastError.message ();
+        EXPECT_EQ (proactor.submit (_writeOp, false), 0) << join::lastError.message ();
+        EXPECT_EQ (proactor.submit (_spareOp, true), 0) << join::lastError.message ();
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&fn), 0) << join::lastError.message ();
 
@@ -921,11 +961,13 @@ TEST_F (HybridProactorTest, invoke)
 
     HybridProactor::InvokeHandler nested = [&counter] () {
         ++counter;
+        return 0;
     };
     HybridProactor::InvokeHandler fn = [&proactor, &nested, &counter] () {
-        ASSERT_TRUE (proactor.isLoopThread ());
-        ASSERT_EQ (proactor.invoke (&nested), 0);
+        EXPECT_TRUE (proactor.isLoopThread ());
+        EXPECT_EQ (proactor.invoke (&nested), 0);
         ++counter;
+        return 0;
     };
 
     ASSERT_EQ (proactor.invoke (&fn), 0) << join::lastError.message ();
@@ -1054,6 +1096,7 @@ TEST_F (HybridProactorTest, wheel)
         proactor.wheel ().setOneShot (10ms, [&inside] () {
             ++inside;
         });
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&fn), 0) << join::lastError.message ();
 
@@ -1067,11 +1110,12 @@ TEST_F (HybridProactorTest, wheel)
     std::this_thread::sleep_for (30ms);
     EXPECT_EQ (inside, 2);
 
-    ssize_t id = -1;
+    int id = -1;
     HybridProactor::InvokeHandler interval = [&proactor, &count, &id] () {
         id = proactor.wheel ().setInterval (5ms, [&count] () {
             ++count;
         });
+        return 0;
     };
     ASSERT_EQ (proactor.invoke (&interval), 0) << join::lastError.message ();
     ASSERT_GT (id, 0);
@@ -1743,19 +1787,48 @@ TEST_F (HybridProactorTest, asyncRecvmsgMulti)
         _result = 0;
     }
 
+    for (int i = 0; i < 4; ++i)
+    {
+        _completions = 0;
+
+        ASSERT_EQ (HybridProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
+        ASSERT_EQ (client.writeTo (payload, 0, to), 0) << join::lastError.message ();
+
+        {
+            ScopedLock<Mutex> lock (_mut);
+            ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+                return (_op == &_readOp) && (_completions == 1);
+            }));
+            ASSERT_EQ (_result, 0);
+            ASSERT_EQ (_iovlen, 0U);
+            _op = nullptr;
+        }
+    }
+
     _completions = 0;
 
     ASSERT_EQ (HybridProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
-    ASSERT_EQ (client.writeTo (payload, 0, to), 0) << join::lastError.message ();
+    ASSERT_EQ (client.writeTo (payload, strlen (payload), to), static_cast<ssize_t> (strlen (payload)))
+        << join::lastError.message ();
 
     {
         ScopedLock<Mutex> lock (_mut);
         ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
             return (_op == &_readOp) && (_completions == 1);
         }));
-        ASSERT_EQ (_result, 0);
-        ASSERT_EQ (_iovlen, 0U);
+        ASSERT_EQ (_result, static_cast<int> (strlen (payload)));
         _op = nullptr;
+    }
+
+    ASSERT_EQ (HybridProactorThread::proactor ().cancel (_readOp, true, true), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
+            return (_op == &_readOp) && (_result == -ECANCELED);
+        }));
+        _op = nullptr;
+        _result = 0;
     }
 
     ASSERT_EQ (HybridProactorThread::proactor ().unregisterBufferRing (0), 0) << join::lastError.message ();
@@ -1767,19 +1840,8 @@ TEST_F (HybridProactorTest, asyncRecvmsgMulti)
     msg.msg_namelen = sizeof (name);
     _readOp = IoOperation::makeRecvmsgMulti (_datagramDescriptor, 1, &msg, 0, this);
 
-    ASSERT_EQ (HybridProactorThread::proactor ().submit (_readOp, true, true), 0) << join::lastError.message ();
-    ASSERT_EQ (client.writeTo (payload, strlen (payload), to), static_cast<ssize_t> (strlen (payload)))
-        << join::lastError.message ();
-
-    {
-        ScopedLock<Mutex> lock (_mut);
-        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [&] () {
-            return (_op == &_readOp) && (_completions == 1);
-        }));
-        ASSERT_EQ (_result, -EFAULT);
-        _op = nullptr;
-        _result = 0;
-    }
+    ASSERT_EQ (HybridProactorThread::proactor ().submit (_readOp, true, true), -1);
+    ASSERT_EQ (join::lastError, Errc::InvalidParam);
 
     ASSERT_EQ (HybridProactorThread::proactor ().unregisterBufferRing (1), 0) << join::lastError.message ();
 }

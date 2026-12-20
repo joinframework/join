@@ -29,12 +29,12 @@
 // libjoin.
 #include <join/async_operation.hpp>
 #include <join/io_descriptor.hpp>
-#include <join/file.hpp>
 #include <join/proactor.hpp>
+#include <join/backoff.hpp>
 #include <join/memory.hpp>
 #include <join/error.hpp>
-#include <join/backoff.hpp>
 #include <join/utils.hpp>
+#include <join/file.hpp>
 
 // C++.
 #include <system_error>
@@ -44,13 +44,6 @@
 #include <new>
 
 // C.
-#ifndef JOIN_HAS_IO_URING
-#include <linux/aio_abi.h>
-#include <sys/syscall.h>
-#include <sys/eventfd.h>
-#include <poll.h>
-#include <ctime>
-#endif
 #include <sys/types.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -115,14 +108,6 @@ namespace join
         , _allocator (new Allocator ())
         , _owner (true)
         {
-#ifndef JOIN_HAS_IO_URING
-            // LCOV_EXCL_START
-            if ((fd != -1) && (setup () == -1))
-            {
-                close ();
-            }
-            // LCOV_EXCL_STOP
-#endif
         }
 
         /**
@@ -163,14 +148,6 @@ namespace join
         , _descriptor (fd)
         , _allocator (std::addressof (allocator))
         {
-#ifndef JOIN_HAS_IO_URING
-            // LCOV_EXCL_START
-            if ((fd != -1) && (setup () == -1))
-            {
-                close ();
-            }
-            // LCOV_EXCL_STOP
-#endif
         }
 
         /**
@@ -228,16 +205,6 @@ namespace join
 
             _descriptor.handle (_file.handle ());
 
-#ifndef JOIN_HAS_IO_URING
-            if (setup () == -1)
-            {
-                // LCOV_EXCL_START
-                close ();
-                return -1;
-                // LCOV_EXCL_STOP
-            }
-#endif
-
             return 0;
         }
 
@@ -248,25 +215,8 @@ namespace join
         {
             bool pending = false;
             typename ProactorType::InvokeHandler fn = [this, &pending] () {
-#ifndef JOIN_HAS_IO_URING
-                if ((_context != 0) && (_pending.load (std::memory_order_relaxed) != 0))
-                {
-                    reap ();
-                }
-#endif
                 pending = _pending.load (std::memory_order_relaxed) != 0;
-#ifndef JOIN_HAS_IO_URING
-                if (!pending && (_context != 0))
-                {
-                    if (_wait.state.load (std::memory_order_acquire) == IoOperation::State::Submitted)
-                    {
-                        _proactor->cancel (_wait, true, true);
-                    }
-
-                    IoOperation::State state = _wait.state.load (std::memory_order_acquire);
-                    pending = (state == IoOperation::State::Submitted) || (state == IoOperation::State::Busy);
-                }
-#endif
+                return 0;
             };
             Backoff backoff;
 
@@ -285,10 +235,7 @@ namespace join
             }
             while (!_proactor->isLoopThread () && pending);
 
-#ifndef JOIN_HAS_IO_URING
-            teardown ();
-#endif
-
+            _proactor->detach (_descriptor);
             _file.close ();
             _descriptor.handle (-1);
         }
@@ -446,73 +393,9 @@ namespace join
          * @param flush flush the submission queue.
          * @return 0 on success, -1 on failure.
          */
-        int submitOperation (IoOperation& op, [[maybe_unused]] bool flush) noexcept
+        int submitOperation (IoOperation& op, bool flush) noexcept
         {
-#ifdef JOIN_HAS_IO_URING
             return _proactor->submit (op, flush, false);
-#else
-            IoOperation::State expected = IoOperation::State::Idle;
-            if (JOIN_UNLIKELY (_wait.state.load (std::memory_order_acquire) == IoOperation::State::Idle) &&
-                _wait.state.compare_exchange_strong (expected, IoOperation::State::Submitted, std::memory_order_acquire,
-                                                     std::memory_order_relaxed) &&
-                (_proactor->submit (_wait, true, false) == -1))
-            {
-                // LCOV_EXCL_START
-                _wait.state.store (IoOperation::State::Idle, std::memory_order_release);
-                return -1;
-                // LCOV_EXCL_STOP
-            }
-
-            iocb cb = {};
-            cb.aio_data = reinterpret_cast<uint64_t> (&op);
-            cb.aio_fildes = static_cast<uint32_t> (_descriptor.handle ());
-            cb.aio_flags = IOCB_FLAG_RESFD;
-            cb.aio_resfd = static_cast<uint32_t> (_notifier.handle ());
-
-            IoOperation::Opcode opcode = static_cast<IoOperation::Opcode> (op.code);
-
-            if ((opcode == IoOperation::Opcode::Read) || (opcode == IoOperation::Opcode::Write))
-            {
-                cb.aio_buf = reinterpret_cast<uint64_t> (op.data.rw.buf);
-                cb.aio_nbytes = op.data.rw.len;
-                cb.aio_offset = op.data.rw.offset;
-            }
-
-            if (opcode == IoOperation::Opcode::Read)
-            {
-                cb.aio_lio_opcode = IOCB_CMD_PREAD;
-            }
-            else if (opcode == IoOperation::Opcode::Write)
-            {
-                cb.aio_lio_opcode = IOCB_CMD_PWRITE;
-            }
-            else if (op.flags != 0)
-            {
-                cb.aio_lio_opcode = IOCB_CMD_FDSYNC;
-            }
-            else
-            {
-                cb.aio_lio_opcode = IOCB_CMD_FSYNC;
-            }
-
-            iocb* list[1] = {&cb};
-
-            JOIN_TSAN_RELEASE (&op);
-            if (JOIN_UNLIKELY (::syscall (SYS_io_submit, _context, 1, list) != 1))
-            {
-                op.flags = errno;
-                op.next = _failed.load (std::memory_order_relaxed);
-                while (
-                    !_failed.compare_exchange_weak (op.next, &op, std::memory_order_release, std::memory_order_relaxed))
-                {
-                }
-
-                uint64_t one = 1;
-                [[maybe_unused]] ssize_t nwritten = ::write (_notifier.handle (), &one, sizeof (one));
-            }
-
-            return 0;
-#endif
         }
 
         /**
@@ -599,22 +482,6 @@ namespace join
          */
         void onComplete (IoOperation& op, int result) noexcept override
         {
-#ifndef JOIN_HAS_IO_URING
-            if (&op == &_wait)
-            {
-                reap ();
-
-                // LCOV_EXCL_START
-                if (!op.more)
-                {
-                    _wait.state.store (IoOperation::State::Idle, std::memory_order_release);
-                }
-                // LCOV_EXCL_STOP
-
-                return;
-            }
-#endif
-
             std::error_code code;
             size_t size = 0;
 
@@ -637,100 +504,8 @@ namespace join
          */
         void onCancel (IoOperation& op, int result) noexcept override
         {
-#ifndef JOIN_HAS_IO_URING
-            if (&op == &_wait)
-            {
-                _wait.state.store (IoOperation::State::Idle, std::memory_order_release);
-                return;
-            }
-#endif
-
             dispatch (op, std::error_code (-result, std::generic_category ()), 0);  // LCOV_EXCL_LINE
         }
-
-#ifndef JOIN_HAS_IO_URING
-        /**
-         * @brief create the asynchronous I/O context and arm the completion notification.
-         * @return 0 on success, -1 on failure.
-         */
-        int setup () noexcept
-        {
-            int fd = ::eventfd (0, EFD_NONBLOCK | EFD_CLOEXEC);
-            if (fd == -1)
-            {
-                // LCOV_EXCL_START
-                lastError = std::error_code (errno, std::generic_category ());
-                return -1;
-                // LCOV_EXCL_STOP
-            }
-
-            _notifier.handle (fd);
-
-            if (::syscall (SYS_io_setup, Allocator::count, &_context) == -1)
-            {
-                // LCOV_EXCL_START
-                lastError = std::error_code (errno, std::generic_category ());
-                return -1;
-                // LCOV_EXCL_STOP
-            }
-
-            _wait = IoOperation::makePollMulti (_notifier, POLLIN, this);
-
-            return 0;
-        }
-
-        /**
-         * @brief destroy the asynchronous I/O context and the completion notification descriptor.
-         */
-        void teardown () noexcept
-        {
-            if (_context != 0)
-            {
-                ::syscall (SYS_io_destroy, _context);
-                _context = 0;
-            }
-
-            if (_notifier.handle () != -1)
-            {
-                ::close (_notifier.handle ());
-                _notifier.handle (-1);
-            }
-        }
-
-        /**
-         * @brief reap the completed asynchronous I/O operations.
-         */
-        void reap () noexcept
-        {
-            uint64_t count;
-            [[maybe_unused]] ssize_t nread = ::read (_notifier.handle (), &count, sizeof (count));
-
-            if (JOIN_UNLIKELY (_failed.load (std::memory_order_relaxed) != nullptr))
-            {
-                IoOperation* failed = _failed.exchange (nullptr, std::memory_order_acquire);
-                while (failed != nullptr)
-                {
-                    IoOperation& op = *failed;
-                    failed = op.next;
-                    op.state.store (IoOperation::State::Busy, std::memory_order_release);
-                    onComplete (op, -op.flags);
-                }
-            }
-
-            io_event events[Allocator::count];
-            timespec timeout = {};
-
-            long n = ::syscall (SYS_io_getevents, _context, 0, Allocator::count, events, &timeout);
-
-            for (long i = 0; i < n; ++i)
-            {
-                IoOperation& op = *reinterpret_cast<IoOperation*> (events[i].data);
-                JOIN_TSAN_ACQUIRE (&op);
-                op.state.store (IoOperation::State::Busy, std::memory_order_release);
-                onComplete (op, static_cast<int> (events[i].res));
-            }
-        }
-#endif
 
         /**
          * @brief allocate an operation in the allocator.
@@ -771,20 +546,6 @@ namespace join
 
         /// file descriptor.
         IoDescriptor _descriptor;
-
-#ifndef JOIN_HAS_IO_URING
-        /// completion notification descriptor.
-        IoDescriptor _notifier;
-
-        /// completion notification wait.
-        IoOperation _wait;
-
-        /// asynchronous I/O context.
-        aio_context_t _context = 0;
-
-        /// operations whose submission failed.
-        std::atomic<IoOperation*> _failed{nullptr};
-#endif
 
         /// operations in flight.
         std::atomic<uint32_t> _pending{0};

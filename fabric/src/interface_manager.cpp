@@ -134,6 +134,7 @@ uint64_t InterfaceManager::addLinkListener (const LinkNotify& cb)
 
     Reactor::InvokeHandler fn = [this, id, &cb] () {
         _linkListeners.emplace (id, cb);
+        return 0;
     };
     _reactor.invoke (&fn);
 
@@ -148,6 +149,7 @@ void InterfaceManager::removeLinkListener (uint64_t id)
 {
     Reactor::InvokeHandler fn = [this, id] () {
         _linkListeners.erase (id);
+        return 0;
     };
     _reactor.invoke (&fn);
 }
@@ -162,6 +164,7 @@ uint64_t InterfaceManager::addAddressListener (const AddressNotify& cb)
 
     Reactor::InvokeHandler fn = [this, id, &cb] () {
         _addressListeners.emplace (id, cb);
+        return 0;
     };
     _reactor.invoke (&fn);
 
@@ -176,6 +179,7 @@ void InterfaceManager::removeAddressListener (uint64_t id)
 {
     Reactor::InvokeHandler fn = [this, id] () {
         _addressListeners.erase (id);
+        return 0;
     };
     _reactor.invoke (&fn);
 }

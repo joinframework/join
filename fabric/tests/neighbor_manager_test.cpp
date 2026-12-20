@@ -197,6 +197,7 @@ TEST_F (NeighborManagerTest, addNeighbor)
     Reactor::InvokeHandler fn = [&mgr, &status, &code] () {
         status = mgr.addNeighbor ("veth0", "192.168.100.3", "4e:ed:ed:ee:59:dd", NUD_PERMANENT, true);
         code = lastError;
+        return 0;
     };
 
     ASSERT_EQ (mgr.reactor ().invoke (&fn), 0) << lastError.message ();

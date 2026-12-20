@@ -339,11 +339,13 @@ TEST_F (ReactorTest, invoke)
 
     Reactor::InvokeHandler nested = [&counter] () {
         ++counter;
+        return 0;
     };
     Reactor::InvokeHandler fn = [&reactor, &nested, &counter] () {
-        ASSERT_TRUE (reactor.isLoopThread ());
-        ASSERT_EQ (reactor.invoke (&nested), 0);
+        EXPECT_TRUE (reactor.isLoopThread ());
+        EXPECT_EQ (reactor.invoke (&nested), 0);
         ++counter;
+        return 0;
     };
 
     ASSERT_EQ (reactor.invoke (&fn), 0) << join::lastError.message ();
@@ -669,6 +671,7 @@ TEST_F (ReactorTest, wheel)
         reactor.wheel ().setOneShot (10ms, [&inside] () {
             ++inside;
         });
+        return 0;
     };
     ASSERT_EQ (reactor.invoke (&fn), 0) << join::lastError.message ();
 
@@ -685,11 +688,12 @@ TEST_F (ReactorTest, wheel)
     std::this_thread::sleep_for (30ms);
     EXPECT_EQ (inside, 2);
 
-    ssize_t id = -1;
+    int id = -1;
     Reactor::InvokeHandler interval = [&reactor, &count, &id] () {
         id = reactor.wheel ().setInterval (5ms, [&count] () {
             ++count;
         });
+        return 0;
     };
     ASSERT_EQ (reactor.invoke (&interval), 0) << join::lastError.message ();
     ASSERT_GT (id, 0);

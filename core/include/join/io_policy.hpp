@@ -25,36 +25,79 @@
 #ifndef JOIN_CORE_IO_POLICY_HPP
 #define JOIN_CORE_IO_POLICY_HPP
 
-// C.
+// Libraries.
+#ifdef JOIN_HAS_IO_URING
 #include <liburing.h>
+#endif
+
+// C.
 #include <cstdint>
 
 namespace join
 {
+    /**
+     * @brief default I/O policy.
+     */
     struct IoDefaultPolicy
     {
-        static constexpr uint32_t sqEntries = 1024;
-        static constexpr uint32_t flags = 0;
+        /// maximum number of operations in flight.
+        static constexpr uint32_t sqEntries = 256;
+
+#ifdef JOIN_HAS_IO_URING
+        /// io_uring setup flags.
+        static constexpr uint32_t flags = IORING_SETUP_COOP_TASKRUN | IORING_SETUP_TASKRUN_FLAG;
+#endif
     };
 
+#ifdef JOIN_HAS_IO_URING
+    /**
+     * @brief hybrid I/O policy (spin, yield then sleep).
+     */
     struct IoHybridPolicy
     {
-        static constexpr uint32_t sqEntries = 1024;
-        static constexpr uint32_t flags = 0;
+        /// maximum number of operations in flight.
+        static constexpr uint32_t sqEntries = 256;
+
+        /// io_uring setup flags.
+        static constexpr uint32_t flags = IORING_SETUP_COOP_TASKRUN | IORING_SETUP_TASKRUN_FLAG;
+
+        /// spin duration in nanoseconds.
         static constexpr uint64_t spinNs = 10'000;
+
+        /// yield duration in nanoseconds.
         static constexpr uint64_t yieldNs = 100'000;
+
+        /// sleep duration in nanoseconds.
         static constexpr uint64_t sleepNs = 0;
+
+        /// timer tick in nanoseconds.
         static constexpr uint64_t tickNs = 100;
     };
 
+    /**
+     * @brief kernel submission queue polling I/O policy.
+     */
     struct IoSqpollPolicy
     {
-        static constexpr uint32_t sqEntries = 1024;
+        /// maximum number of operations in flight.
+        static constexpr uint32_t sqEntries = 256;
+
+        /// io_uring setup flags.
         static constexpr uint32_t flags = IORING_SETUP_SQPOLL;
+
+        /// kernel polling thread idle time in milliseconds.
         static constexpr uint32_t sqThreadIdle = 2000;
+
+        /// spin duration in nanoseconds.
         static constexpr uint64_t spinNs = 10'000;
+
+        /// yield duration in nanoseconds.
         static constexpr uint64_t yieldNs = 100'000;
+
+        /// sleep duration in nanoseconds.
         static constexpr uint64_t sleepNs = 0;
+
+        /// timer tick in nanoseconds.
         static constexpr uint64_t tickNs = 100;
     };
 
@@ -69,32 +112,10 @@ namespace join
 
     template <typename T>
     inline constexpr bool has_sq_thread_cpu_v = requires { T::sqThreadCpu; };
-
-    template <typename T>
-    inline constexpr bool has_fixed_buffer_v = requires {
-        T::fixedBufferCount;
-        T::fixedBufferSize;
-    };
-
-    template <typename T>
-    inline constexpr uint32_t fixed_buffer_count_v = 0;
-
-    template <typename T>
-        requires has_fixed_buffer_v<T>
-    inline constexpr uint32_t fixed_buffer_count_v<T> = T::fixedBufferCount;
-
-    template <typename T>
-    inline constexpr uint32_t fixed_buffer_size_v = 0;
-
-    template <typename T>
-        requires has_fixed_buffer_v<T>
-    inline constexpr uint32_t fixed_buffer_size_v<T> = T::fixedBufferSize;
+#endif
 
     template <typename T>
     inline constexpr bool has_spin_v = requires { T::spinNs; };
-
-    template <typename T>
-    inline constexpr bool is_default_v = !has_spin_v<T> && !has_sqpoll_v<T>;
 
     template <typename T>
     inline constexpr uint64_t spin_ns_v = 10'000;
@@ -122,6 +143,26 @@ namespace join
     template <typename T>
         requires has_sleep_ns_v<T>
     inline constexpr uint64_t sleep_ns_v<T> = T::sleepNs;
+
+    template <typename T>
+    inline constexpr bool has_fixed_buffer_v = requires {
+        T::fixedBufferCount;
+        T::fixedBufferSize;
+    };
+
+    template <typename T>
+    inline constexpr uint32_t fixed_buffer_count_v = 0;
+
+    template <typename T>
+        requires has_fixed_buffer_v<T>
+    inline constexpr uint32_t fixed_buffer_count_v<T> = T::fixedBufferCount;
+
+    template <typename T>
+    inline constexpr uint32_t fixed_buffer_size_v = 0;
+
+    template <typename T>
+        requires has_fixed_buffer_v<T>
+    inline constexpr uint32_t fixed_buffer_size_v<T> = T::fixedBufferSize;
 
     template <typename T>
     inline constexpr bool has_tick_ns_v = requires { T::tickNs; };

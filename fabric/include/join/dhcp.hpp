@@ -887,6 +887,7 @@ namespace join
                 {
                     _listener = std::move (cb);
                 }
+                return 0;
             };
 
             if (this->_reactor.invoke (&fn) == -1)
@@ -912,6 +913,7 @@ namespace join
             Reactor::InvokeHandler fn = [this] () {
                 _listener = nullptr;
                 _calling = false;
+                return 0;
             };
 
             return this->_reactor.invoke (&fn);

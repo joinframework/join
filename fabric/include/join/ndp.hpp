@@ -209,11 +209,13 @@ namespace join
             Reactor::InvokeHandler addFilter = [this, &pending] () {
                 _neighborPending.push_back (&pending);
                 applyFilter (NdpMessage::NeighborAdvert, true);
+                return 0;
             };
 
             Reactor::InvokeHandler delFilter = [this, &pending] () {
                 _neighborPending.erase (std::find (_neighborPending.begin (), _neighborPending.end (), &pending));
                 applyFilter (NdpMessage::NeighborAdvert, _neighborAdvertisementListener || !_neighborPending.empty ());
+                return 0;
             };
 
             if (_reactor.invoke (&addFilter) == -1)
@@ -317,6 +319,7 @@ namespace join
                     _neighborSolicitationListener = std::move (cb);
                     applyFilter (NdpMessage::NeighborSolicit, true);
                 }
+                return 0;
             };
 
             if (_reactor.invoke (&fn) == -1)
@@ -343,6 +346,7 @@ namespace join
                 _neighborSolicitationListener = nullptr;
                 _neighborSolicitationCalling = false;
                 applyFilter (NdpMessage::NeighborSolicit, false);
+                return 0;
             };
 
             return _reactor.invoke (&fn);
@@ -364,6 +368,7 @@ namespace join
                     _neighborAdvertisementListener = std::move (cb);
                     applyFilter (NdpMessage::NeighborAdvert, true);
                 }
+                return 0;
             };
 
             if (_reactor.invoke (&fn) == -1)
@@ -390,6 +395,7 @@ namespace join
                 _neighborAdvertisementListener = nullptr;
                 _neighborAdvertisementCalling = false;
                 applyFilter (NdpMessage::NeighborAdvert, !_neighborPending.empty ());
+                return 0;
             };
 
             return _reactor.invoke (&fn);
@@ -804,10 +810,12 @@ namespace join
 
             Reactor::InvokeHandler addRequest = [this, &pending] () {
                 _pending.push_back (&pending);
+                return 0;
             };
 
             Reactor::InvokeHandler delRequest = [this, &pending] () {
                 _pending.erase (std::find (_pending.begin (), _pending.end (), &pending));
+                return 0;
             };
 
             if (this->_reactor.invoke (&addRequest) == -1)
@@ -856,6 +864,7 @@ namespace join
                 {
                     _routerAdvertisementListener = std::move (cb);
                 }
+                return 0;
             };
 
             if (this->_reactor.invoke (&fn) == -1)
@@ -881,6 +890,7 @@ namespace join
             Reactor::InvokeHandler fn = [this] () {
                 _routerAdvertisementListener = nullptr;
                 _routerAdvertisementCalling = false;
+                return 0;
             };
 
             return this->_reactor.invoke (&fn);
@@ -1039,6 +1049,7 @@ namespace join
                 {
                     _routerSolicitationListener = std::move (cb);
                 }
+                return 0;
             };
 
             if (this->_reactor.invoke (&fn) == -1)
@@ -1064,6 +1075,7 @@ namespace join
             Reactor::InvokeHandler fn = [this] () {
                 _routerSolicitationListener = nullptr;
                 _routerSolicitationCalling = false;
+                return 0;
             };
 
             return this->_reactor.invoke (&fn);

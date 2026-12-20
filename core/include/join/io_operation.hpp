@@ -25,15 +25,11 @@
 #ifndef JOIN_CORE_IO_OPERATION_HPP
 #define JOIN_CORE_IO_OPERATION_HPP
 
-// libjoin.
-#include <join/io_ring_buffer.hpp>
-
 // C++.
 #include <atomic>
 
 // C.
 #include <sys/socket.h>
-#include <sys/types.h>
 #include <cstdint>
 #include <cstddef>
 
@@ -44,6 +40,9 @@ namespace join
 
     // forward declaration.
     class IoDescriptor;
+
+    // forward declaration.
+    class IoRingBuffer;
 
     /**
      * @brief Describes a single asynchronous operation submitted to the Proactor.
@@ -58,7 +57,7 @@ namespace join
             Idle,      /**< operation is not in flight. */
             Submitted, /**< operation is in flight. */
             Busy,      /**< a completion is in progress. */
-            Suspended, /**< operation has been suspended. */
+            Suspended, /**< operation is suspended. */
         };
 
         /**
@@ -120,7 +119,7 @@ namespace join
         static IoOperation makePoll (IoDescriptor& descriptor, uint32_t events, CompletionHandler* handler) noexcept;
 
         /**
-         * @brief build a multishot poll operation, staying armed until cancelled or failed.
+         * @brief build a multishot poll operation.
          * @param descriptor descriptor to watch.
          * @param events requested events, POLLIN or POLLOUT.
          * @param handler handler to notify on completion.
@@ -207,7 +206,7 @@ namespace join
          * @param len number of bytes to read.
          * @param handler handler to notify on completion.
          * @param offset file offset, -1 for the current position.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeRead (IoDescriptor& descriptor, void* buf, size_t len, CompletionHandler* handler,
@@ -220,7 +219,7 @@ namespace join
          * @param len number of bytes to write.
          * @param handler handler to notify on completion.
          * @param offset file offset, -1 for the current position.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeWrite (IoDescriptor& descriptor, const void* buf, size_t len, CompletionHandler* handler,
@@ -231,7 +230,7 @@ namespace join
          * @param descriptor file descriptor.
          * @param dataOnly synchronize data only, as fdatasync.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeFsync (IoDescriptor& descriptor, bool dataOnly, CompletionHandler* handler,
@@ -254,6 +253,9 @@ namespace join
             /// provided buffer group.
             uint16_t group;
 
+            /// selected buffer index.
+            uint16_t bid;
+
             /// buffer ring bound to this operation.
             IoRingBuffer* ring;
         };
@@ -264,7 +266,7 @@ namespace join
          * @param msg message header.
          * @param flags recv flags.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeRecvmsg (IoDescriptor& descriptor, msghdr* msg, int flags, CompletionHandler* handler,
@@ -273,7 +275,7 @@ namespace join
         /**
          * @brief build a multishot receive-message operation.
          * @param descriptor socket descriptor.
-         * @param group provided buffer group, the selected buffer is only valid during the callback.
+         * @param group provided buffer group.
          * @param msg message header.
          * @param flags recv flags.
          * @param handler handler to notify on completion.
@@ -288,7 +290,7 @@ namespace join
          * @param msg message header.
          * @param flags send flags.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeSendmsg (IoDescriptor& descriptor, const msghdr* msg, int flags,
@@ -300,7 +302,7 @@ namespace join
          * @param msg message header.
          * @param flags send flags.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeSendmsgZc (IoDescriptor& descriptor, const msghdr* msg, int flags,
@@ -320,6 +322,9 @@ namespace join
             /// provided buffer group.
             uint16_t group;
 
+            /// selected buffer index.
+            uint16_t bid;
+
             /// buffer ring bound to this operation.
             IoRingBuffer* ring;
         };
@@ -331,7 +336,7 @@ namespace join
          * @param len number of bytes to receive.
          * @param flags recv flags.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeRecv (IoDescriptor& descriptor, void* buf, size_t len, int flags,
@@ -340,7 +345,7 @@ namespace join
         /**
          * @brief build a multishot receive operation.
          * @param descriptor socket descriptor.
-         * @param group provided buffer group, the selected buffer is only valid during the callback.
+         * @param group provided buffer group.
          * @param flags recv flags.
          * @param handler handler to notify on completion.
          * @return initialized IoOperation.
@@ -355,7 +360,7 @@ namespace join
          * @param len number of bytes to send.
          * @param flags send flags.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeSend (IoDescriptor& descriptor, const void* buf, size_t len, int flags,
@@ -368,43 +373,51 @@ namespace join
          * @param len number of bytes to send.
          * @param flags send flags.
          * @param handler handler to notify on completion.
-         * @param linked link this SQE to the next one (io_uring only).
+         * @param linked link to the next operation.
          * @return initialized IoOperation.
          */
         static IoOperation makeSendZc (IoDescriptor& descriptor, const void* buf, size_t len, int flags,
                                        CompletionHandler* handler, bool linked = false) noexcept;
 
+        /**
+         * @brief operation code specific payload.
+         */
         union Data
         {
+            /// poll payload.
             PollData poll;
+
+            /// accept payload.
             AcceptData accept;
+
+            /// connect payload.
             ConnectData connect;
+
+            /// read / write payload.
             RwData rw;
+
+            /// sendmsg / recvmsg payload.
             MsgData msg;
+
+            /// recv / send payload.
             StreamData stream;
         };
 
-#ifdef JOIN_HAS_IO_URING
-        /// index of this operation in the proactor pending ops.
-        uint32_t index = 0;
-
-        /// zero-copy send result.
-        int result = 0;
-#else
-        /// next operation queued on the same descriptor and direction.
+#ifndef JOIN_HAS_IO_URING
+        /// next queued operation.
         IoOperation* next = nullptr;
 #endif
 
         /// operation code.
-        uint8_t code = 0;
+        Opcode code = Opcode::Read;
 
         /// operation state.
         std::atomic<State> state;
 
-        /// state to restore when the current hold is released.
-        State resume{State::Idle};
+        /// state restored on resume.
+        State resume = State::Idle;
 
-        /// link this SQE to the next one (next executes only if this succeeds, io_uring only).
+        /// linked to the next operation.
         bool linked : 1 = false;
 
         /// rearm the operation after each completion.
@@ -413,7 +426,10 @@ namespace join
         /// true while a multishot operation stays armed.
         bool more : 1 = false;
 
-        /// accept / send / recv / fsync flags.
+        /// true while the operation is held by the backend.
+        bool queued : 1 = false;
+
+        /// operation flags.
         int flags = 0;
 
         /// handler to dispatch to on completion.
@@ -425,12 +441,12 @@ namespace join
         /// operation code specific payload.
         Data data = {};
 
-        /// timer id.
+        /// operation result.
+        int result = 0;
+
+        /// deadline timer id.
         int timer = 0;
     };
-
-    static_assert (offsetof (IoOperation, state) >= sizeof (uint32_t),
-                   "state must survive the arena free list link stored in the first bytes of a released chunk");
 
     static_assert (sizeof (IoOperation) == 64, "an operation must fit in one cache line");
 }

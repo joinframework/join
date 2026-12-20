@@ -471,7 +471,7 @@ namespace join
 
             write->writeHandler = std::move (handler);
 
-            if constexpr (has_zero_copy_v<Protocol> && has_fixed_buffer_v<ProactorType>)
+            if constexpr (has_zero_copy_v<Protocol> && has_fixed_buffer_v<typename ProactorType::IoPolicy>)
             {
                 if (this->_proactor->fixedBuffer ().owns (data, size))
                 {

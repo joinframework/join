@@ -934,6 +934,7 @@ TEST_F (NdpLinkTest, neighborSolicit)
     Reactor::InvokeHandler fn = [&client, &advert, &status, &code] () {
         status = client.neighborSolicit (_target, advert);
         code = lastError;
+        return 0;
     };
 
     ASSERT_EQ (ReactorThread::reactor ().invoke (&fn), 0) << lastError.message ();

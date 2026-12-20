@@ -21,6 +21,9 @@ set(PUBLIC_HEADERS
     include/join/traits.hpp
     include/join/variant.hpp
     include/join/reactor.hpp
+    include/join/io_loop.hpp
+    include/join/io_policy.hpp
+    include/join/io_backend_epoll.hpp
     include/join/io_descriptor.hpp
     include/join/io_operation.hpp
     include/join/io_fixed_buffer.hpp
@@ -63,9 +66,9 @@ set(PUBLIC_HEADERS
 )
 
 if(JOIN_ENABLE_IO_URING)
-    list(APPEND PUBLIC_HEADERS include/join/io_policy.hpp include/join/proactor_uring.hpp)
+    list(APPEND PUBLIC_HEADERS include/join/io_backend_uring_io.hpp)
 else()
-    list(APPEND PUBLIC_HEADERS include/join/proactor_epoll.hpp)
+    list(APPEND PUBLIC_HEADERS include/join/io_backend_aio.hpp include/join/io_backend_epoll_io.hpp)
 endif()
 
 set(SOURCES
@@ -82,10 +85,6 @@ set(SOURCES
     src/cpu.cpp
     src/file.cpp
 )
-
-if(NOT JOIN_ENABLE_IO_URING)
-    list(APPEND SOURCES src/io_descriptor.cpp)
-endif()
 
 add_library(${JOIN_CORE} ${SOURCES})
 add_library(join::core ALIAS ${JOIN_CORE})

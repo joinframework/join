@@ -24,11 +24,10 @@
 
 // libjoin.
 #include <join/io_operation.hpp>
-#include <join/proactor.hpp>
 
 using join::IoOperation;
-using join::IoDescriptor;
 using join::CompletionHandler;
+using join::IoDescriptor;
 
 // =========================================================================
 //   CLASS     : IoOperation
@@ -39,20 +38,12 @@ IoOperation::IoOperation (const IoOperation& other) noexcept
     code = other.code;
     state.store (other.state.load (std::memory_order_relaxed), std::memory_order_relaxed);
     resume = other.resume;
-#ifdef JOIN_HAS_IO_URING
-    index = other.index;
-    result = other.result;
-#else
-    next = other.next;
-#endif
     linked = other.linked;
     multishot = other.multishot;
-    more = other.more;
+    flags = other.flags;
     handler = other.handler;
     descriptor = other.descriptor;
-    flags = other.flags;
     data = other.data;
-    timer = other.timer;
 }
 
 // =========================================================================
@@ -62,20 +53,12 @@ IoOperation::IoOperation (const IoOperation& other) noexcept
 IoOperation& IoOperation::operator= (const IoOperation& other) noexcept
 {
     code = other.code;
-#ifdef JOIN_HAS_IO_URING
-    index = other.index;
-    result = other.result;
-#else
-    next = other.next;
-#endif
     linked = other.linked;
     multishot = other.multishot;
-    more = other.more;
+    flags = other.flags;
     handler = other.handler;
     descriptor = other.descriptor;
-    flags = other.flags;
     data = other.data;
-    timer = other.timer;
     return *this;
 }
 
@@ -86,7 +69,7 @@ IoOperation& IoOperation::operator= (const IoOperation& other) noexcept
 IoOperation IoOperation::makePoll (IoDescriptor& descriptor, uint32_t events, CompletionHandler* handler) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Poll);
+    op.code = IoOperation::Opcode::Poll;
     op.handler = handler;
     op.descriptor = &descriptor;
     op.data.poll.events = events;
@@ -100,7 +83,7 @@ IoOperation IoOperation::makePoll (IoDescriptor& descriptor, uint32_t events, Co
 IoOperation IoOperation::makePollMulti (IoDescriptor& descriptor, uint32_t events, CompletionHandler* handler) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Poll);
+    op.code = IoOperation::Opcode::Poll;
     op.multishot = true;
     op.handler = handler;
     op.descriptor = &descriptor;
@@ -116,7 +99,7 @@ IoOperation IoOperation::makeAccept (IoDescriptor& descriptor, sockaddr* addr, s
                                      CompletionHandler* handler) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Accept);
+    op.code = IoOperation::Opcode::Accept;
     op.handler = handler;
     op.descriptor = &descriptor;
     op.data.accept.addr = addr;
@@ -132,7 +115,7 @@ IoOperation IoOperation::makeAccept (IoDescriptor& descriptor, sockaddr* addr, s
 IoOperation IoOperation::makeAcceptMulti (IoDescriptor& descriptor, int flags, CompletionHandler* handler) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Accept);
+    op.code = IoOperation::Opcode::Accept;
     op.multishot = true;
     op.handler = handler;
     op.descriptor = &descriptor;
@@ -150,7 +133,7 @@ IoOperation IoOperation::makeConnect (IoDescriptor& descriptor, const sockaddr* 
                                       CompletionHandler* handler) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Connect);
+    op.code = IoOperation::Opcode::Connect;
     op.handler = handler;
     op.descriptor = &descriptor;
     op.data.connect.addr = addr;
@@ -166,7 +149,7 @@ IoOperation IoOperation::makeRead (IoDescriptor& descriptor, void* buf, size_t l
                                    int64_t offset, bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Read);
+    op.code = IoOperation::Opcode::Read;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -184,7 +167,7 @@ IoOperation IoOperation::makeWrite (IoDescriptor& descriptor, const void* buf, s
                                     int64_t offset, bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Write);
+    op.code = IoOperation::Opcode::Write;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -202,7 +185,7 @@ IoOperation IoOperation::makeFsync (IoDescriptor& descriptor, bool dataOnly, Com
                                     bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Fsync);
+    op.code = IoOperation::Opcode::Fsync;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -218,7 +201,7 @@ IoOperation IoOperation::makeRecvmsg (IoDescriptor& descriptor, msghdr* msg, int
                                       bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::RecvMsg);
+    op.code = IoOperation::Opcode::RecvMsg;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -235,16 +218,17 @@ IoOperation IoOperation::makeRecvmsgMulti (IoDescriptor& descriptor, uint16_t gr
                                            CompletionHandler* handler) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::RecvMsg);
+    op.code = IoOperation::Opcode::RecvMsg;
     op.multishot = true;
     op.handler = handler;
     op.descriptor = &descriptor;
     op.data.msg.msg = msg;
-    op.flags = flags;
     op.data.msg.namelen = static_cast<uint16_t> (msg->msg_namelen);
     op.data.msg.controllen = static_cast<uint16_t> (msg->msg_controllen);
     op.data.msg.group = group;
+    op.data.msg.bid = 0;
     op.data.msg.ring = nullptr;
+    op.flags = flags;
     return op;
 }
 
@@ -256,7 +240,7 @@ IoOperation IoOperation::makeSendmsg (IoDescriptor& descriptor, const msghdr* ms
                                       CompletionHandler* handler, bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::SendMsg);
+    op.code = IoOperation::Opcode::SendMsg;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -273,7 +257,7 @@ IoOperation IoOperation::makeSendmsgZc (IoDescriptor& descriptor, const msghdr* 
                                         CompletionHandler* handler, bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::SendMsgZc);
+    op.code = IoOperation::Opcode::SendMsgZc;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -290,7 +274,7 @@ IoOperation IoOperation::makeRecv (IoDescriptor& descriptor, void* buf, size_t l
                                    CompletionHandler* handler, bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Recv);
+    op.code = IoOperation::Opcode::Recv;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -308,13 +292,14 @@ IoOperation IoOperation::makeRecvMulti (IoDescriptor& descriptor, uint16_t group
                                         CompletionHandler* handler) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Recv);
+    op.code = IoOperation::Opcode::Recv;
     op.multishot = true;
     op.handler = handler;
     op.descriptor = &descriptor;
     op.data.stream.buf = nullptr;
     op.data.stream.len = 0;
     op.data.stream.group = group;
+    op.data.stream.bid = 0;
     op.data.stream.ring = nullptr;
     op.flags = flags;
     return op;
@@ -328,7 +313,7 @@ IoOperation IoOperation::makeSend (IoDescriptor& descriptor, const void* buf, si
                                    CompletionHandler* handler, bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::Send);
+    op.code = IoOperation::Opcode::Send;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;
@@ -346,7 +331,7 @@ IoOperation IoOperation::makeSendZc (IoDescriptor& descriptor, const void* buf, 
                                      CompletionHandler* handler, bool linked) noexcept
 {
     IoOperation op;
-    op.code = static_cast<uint8_t> (IoOperation::Opcode::SendZc);
+    op.code = IoOperation::Opcode::SendZc;
     op.handler = handler;
     op.linked = linked;
     op.descriptor = &descriptor;

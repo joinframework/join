@@ -111,6 +111,7 @@ int NetlinkManager::sendRequest (struct nlmsghdr* nlh, bool sync, std::chrono::m
         Reactor::InvokeHandler fn = [this, nlh, &result, &error] () {
             result = _socket.write (reinterpret_cast<const char*> (nlh), nlh->nlmsg_len);
             error = lastError;
+            return 0;
         };
         _reactor.invoke (&fn);
 

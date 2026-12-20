@@ -164,6 +164,7 @@ uint64_t NeighborManager::addNeighborListener (const NeighborNotify& cb)
 
     Reactor::InvokeHandler fn = [this, id, &cb] () {
         _neighborListeners.emplace (id, cb);
+        return 0;
     };
     _reactor.invoke (&fn);
 
@@ -178,6 +179,7 @@ void NeighborManager::removeNeighborListener (uint64_t id)
 {
     Reactor::InvokeHandler fn = [this, id] () {
         _neighborListeners.erase (id);
+        return 0;
     };
     _reactor.invoke (&fn);
 }
