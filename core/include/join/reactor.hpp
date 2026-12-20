@@ -205,7 +205,7 @@ namespace join
                 (handler->_handle == -1) ? backend.add (fd, handler, events) : backend.modify (fd, handler, events);
             if (JOIN_UNLIKELY (err == -1))
             {
-                return -1;  // LCOV_EXCL_LINE
+                return -1;
             }
 
             handler->_handle = fd;

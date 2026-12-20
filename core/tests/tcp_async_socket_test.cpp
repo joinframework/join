@@ -1168,6 +1168,10 @@ TEST_F (TcpAsyncSocket, cancelConnect)
 {
     Tcp::AsyncSocket client;
 
+    Proactor idle;
+    Tcp::AsyncSocket parked (idle);
+    ASSERT_EQ (parked.cancelConnect (), 0) << join::lastError.message ();
+
     ASSERT_EQ (client.cancelConnect (), 0) << join::lastError.message ();
     ASSERT_EQ (client.open (), 0) << join::lastError.message ();
     ASSERT_EQ (client.cancelConnect (), 0) << join::lastError.message ();

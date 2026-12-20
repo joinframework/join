@@ -154,7 +154,8 @@ namespace join
                 {
                     if (JOIN_UNLIKELY (lastError != std::errc::operation_not_permitted))
                     {
-                        return -1;
+                        enqueue (op, -lastError.value ());
+                        return 0;
                     }
 
                     return _aio.submit (op);
@@ -517,7 +518,7 @@ namespace join
                                 return entry.revents;
                             }
                         }
-                        break;
+                        break;  // LCOV_EXCL_LINE
 
                     case IoOperation::Opcode::Accept:
                         n = ::accept4 (op.descriptor->handle (), op.data.accept.addr, op.data.accept.addrlen, op.flags);
@@ -528,10 +529,6 @@ namespace join
                         if ((n == -1) && ((errno == EINPROGRESS) || (errno == EALREADY)))
                         {
                             return -EAGAIN;
-                        }
-                        if ((n == -1) && (errno == EISCONN))
-                        {
-                            return 0;
                         }
                         break;
 

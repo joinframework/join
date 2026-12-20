@@ -206,6 +206,13 @@ TEST_F (ReactorTest, addWriteHandler)
     ASSERT_EQ (reactor.addHandler (handle (), this, EPOLLOUT), -1);
     ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
 
+    // test closed handle.
+    int closed = ::socket (AF_UNIX, SOCK_STREAM, 0);
+    ASSERT_NE (closed, -1) << strerror (errno);
+    ASSERT_EQ (::close (closed), 0) << strerror (errno);
+    ASSERT_EQ (reactor.addHandler (closed, this, EPOLLOUT), -1);
+    ASSERT_EQ (join::lastError, std::errc::bad_file_descriptor);
+
     // connect sockets.
     if (_client.connect ({_host, _port}) == -1)
     {

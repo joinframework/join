@@ -338,7 +338,7 @@ namespace join
         {
             Backoff backoff;
 
-            for (;;)
+            for (;;)  // LCOV_EXCL_LINE
             {
                 IoOperation::State expected = op.state.load (std::memory_order_acquire);
 
@@ -356,7 +356,7 @@ namespace join
                     return;
                 }
 
-                backoff ();
+                backoff ();  // LCOV_EXCL_LINE
             }
         }
 
@@ -746,7 +746,7 @@ namespace join
 
             while (JOIN_UNLIKELY (op.state.load (std::memory_order_acquire) == IoOperation::State::Suspended))
             {
-                backoff ();
+                backoff ();  // LCOV_EXCL_LINE
             }
 
             op.state.store (IoOperation::State::Submitted, std::memory_order_release);
@@ -833,12 +833,14 @@ namespace join
             disarm (op);
 
             IoOperation::State expected = IoOperation::State::Submitted;
+            // LCOV_EXCL_START
             if (!op.state.compare_exchange_strong (expected, IoOperation::State::Idle, std::memory_order_release,
                                                    std::memory_order_relaxed) &&
                 (expected != IoOperation::State::Busy))
             {
                 op.resume = IoOperation::State::Idle;
             }
+            // LCOV_EXCL_STOP
         }
 
         /**
@@ -954,11 +956,13 @@ namespace join
          */
         void eventLoop () noexcept
         {
+#ifdef JOIN_HAS_IO_URING
             if constexpr (has_spin_v<IoPolicy>)
             {
                 spinLoop ();
                 return;
             }
+#endif
 
             Backoff backoff;
             auto handler = [this] (auto&&... args) {
@@ -1005,6 +1009,7 @@ namespace join
             }
         }
 
+#ifdef JOIN_HAS_IO_URING
         /**
          * @brief busy polling event loop running in the event loop thread.
          */
@@ -1039,6 +1044,7 @@ namespace join
                 }
             }
         }
+#endif
 
         /// timer wheel advanced by the event loop, built first so that nothing leaks if it throws.
         Wheel _wheel{*this};
