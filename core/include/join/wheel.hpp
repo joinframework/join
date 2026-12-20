@@ -42,6 +42,7 @@
 #include <chrono>
 #include <atomic>
 #include <limits>
+#include <bit>
 #include <new>
 
 // C.
@@ -57,6 +58,7 @@ namespace join
     class BasicWheel
     {
         static_assert (Capacity > 0, "capacity must be greater than zero");
+        static_assert (std::bit_width (Capacity) <= 20, "capacity must leave at least 11 generation bits");
         static_assert (TickNs > 0, "tick duration must be greater than zero");
 
         /// friendship with the policy running the wheel.
@@ -139,7 +141,7 @@ namespace join
          * @return timer handle on success, -1 on failure.
          */
         template <class Rep, class Period, typename Func, typename... Args>
-        ssize_t setOneShot (std::chrono::duration<Rep, Period> duration, Func&& callback, Args&&... args) noexcept
+        int setOneShot (std::chrono::duration<Rep, Period> duration, Func&& callback, Args&&... args) noexcept
         {
             return createTimer (toTick (ClockPolicy::now ()) + ticksFor (duration) + 1, 0,
                                 std::forward<Func> (callback), std::forward<Args> (args)...);
@@ -153,7 +155,7 @@ namespace join
          * @return timer handle on success, -1 on failure.
          */
         template <typename Func, typename... Args>
-        ssize_t setOneShot (typename ClockPolicy::TimePoint deadline, Func&& callback, Args&&... args) noexcept
+        int setOneShot (typename ClockPolicy::TimePoint deadline, Func&& callback, Args&&... args) noexcept
         {
             return createTimer (ticksFor (deadline.time_since_epoch ()), 0, std::forward<Func> (callback),
                                 std::forward<Args> (args)...);
@@ -167,7 +169,7 @@ namespace join
          * @return timer handle on success, -1 on failure.
          */
         template <class Rep, class Period, typename Func, typename... Args>
-        ssize_t setInterval (std::chrono::duration<Rep, Period> duration, Func&& callback, Args&&... args) noexcept
+        int setInterval (std::chrono::duration<Rep, Period> duration, Func&& callback, Args&&... args) noexcept
         {
             const uint64_t ticks = ticksFor (duration);
             return createTimer (toTick (ClockPolicy::now ()) + ticks + 1, ticks, std::forward<Func> (callback),
@@ -180,7 +182,7 @@ namespace join
          * @param sync wait until the callback can no longer run.
          * @return 0 on success, -1 on failure.
          */
-        int cancel (ssize_t id, bool sync = false) noexcept
+        int cancel (int id, bool sync = false) noexcept
         {
             Node* node = resolve (id);
 
@@ -226,7 +228,7 @@ namespace join
          * @param id timer handle.
          * @return true if the timer is armed.
          */
-        bool active (ssize_t id) const noexcept
+        bool active (int id) const noexcept
         {
             return resolve (id) != nullptr;
         }
@@ -236,7 +238,7 @@ namespace join
          * @param id timer handle.
          * @return time left, zero if not armed.
          */
-        std::chrono::nanoseconds remaining (ssize_t id) const noexcept
+        std::chrono::nanoseconds remaining (int id) const noexcept
         {
             const Node* node = resolve (id);
 
@@ -261,7 +263,7 @@ namespace join
          * @param id timer handle.
          * @return interval, zero if one-shot or not armed.
          */
-        std::chrono::nanoseconds interval (ssize_t id) const noexcept
+        std::chrono::nanoseconds interval (int id) const noexcept
         {
             const Node* node = resolve (id);
 
@@ -285,7 +287,7 @@ namespace join
          * @param id timer handle.
          * @return true if one-shot.
          */
-        bool oneShot (ssize_t id) const noexcept
+        bool oneShot (int id) const noexcept
         {
             const Node* node = resolve (id);
 
@@ -496,7 +498,7 @@ namespace join
          * @return timer handle on success, -1 on failure.
          */
         template <typename Func, typename... Args>
-        ssize_t createTimer (uint64_t deadline, uint64_t interval, Func&& callback, Args&&... args) noexcept
+        int createTimer (uint64_t deadline, uint64_t interval, Func&& callback, Args&&... args) noexcept
         {
             void* ptr = _allocator.tryAllocate (sizeof (Node));
 
@@ -811,7 +813,7 @@ namespace join
          * @param id timer handle.
          * @return node, nullptr if invalid.
          */
-        Node* resolve (ssize_t id) const noexcept
+        Node* resolve (int id) const noexcept
         {
             if (JOIN_UNLIKELY (id <= 0))
             {
@@ -840,9 +842,9 @@ namespace join
          * @param place node index.
          * @return handle.
          */
-        static constexpr ssize_t makeId (uint32_t occupant, uint32_t place) noexcept
+        static constexpr int makeId (uint32_t occupant, uint32_t place) noexcept
         {
-            return (static_cast<ssize_t> (occupant & _occupantMask) << 32) | (static_cast<ssize_t> (place) + 1);
+            return static_cast<int> (((occupant & _occupantMask) << _placeBits) | (place + 1));
         }
 
         /**
@@ -850,9 +852,9 @@ namespace join
          * @param id timer handle.
          * @return allocator index.
          */
-        static constexpr uint32_t placeOf (ssize_t id) noexcept
+        static constexpr uint32_t placeOf (int id) noexcept
         {
-            return static_cast<uint32_t> ((id & 0xFFFFFFFF) - 1);
+            return (static_cast<uint32_t> (id) & _placeMask) - 1;
         }
 
         /**
@@ -860,9 +862,9 @@ namespace join
          * @param id timer handle.
          * @return generation.
          */
-        static constexpr uint32_t occupantOf (ssize_t id) noexcept
+        static constexpr uint32_t occupantOf (int id) noexcept
         {
-            return static_cast<uint32_t> (id >> 32) & _occupantMask;
+            return (static_cast<uint32_t> (id) >> _placeBits) & _occupantMask;
         }
 
         /**
@@ -905,8 +907,14 @@ namespace join
         /// number of wheel levels.
         static constexpr size_t _levels = 6;
 
+        /// node index bits.
+        static constexpr uint32_t _placeBits = std::bit_width (Capacity);
+
+        /// node index mask.
+        static constexpr uint32_t _placeMask = (1u << _placeBits) - 1;
+
         /// generation mask.
-        static constexpr uint32_t _occupantMask = 0x7FFFFFFF;
+        static constexpr uint32_t _occupantMask = (1u << (std::numeric_limits<int>::digits - _placeBits)) - 1;
 
         /// command queue size.
         static constexpr size_t _queueSize = 2 * Capacity;
