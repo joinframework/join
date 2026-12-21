@@ -516,7 +516,6 @@ namespace join
         {
             if ((_ptr != nullptr) && (_ptr != MAP_FAILED))
             {
-                ::munlock (_ptr, _size);
                 ::munmap (_ptr, _size);
                 _ptr = nullptr;
             }

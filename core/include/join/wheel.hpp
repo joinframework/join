@@ -618,7 +618,8 @@ namespace join
             const uint32_t place = _allocator.getIndex (node);
 
             node->callback.reset ();
-            _generations[place].fetch_add (1, std::memory_order_release);
+            _generations[place].store (_generations[place].load (std::memory_order_relaxed) + 1,
+                                       std::memory_order_release);
             _allocator.deallocate (node);
         }
 
