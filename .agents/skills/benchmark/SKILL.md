@@ -1,15 +1,15 @@
 ---
 name: benchmark
-description: Check join performance versus main with json-benchmark, pack-benchmark, cbor-benchmark and queue-benchmark. Use at closing when benchmarked code changed.
+description: Check join performance versus main with json-benchmark, pack-benchmark, cbor-benchmark, queue-benchmark and io-benchmark. Use at closing when benchmarked code changed.
 ---
 
 # Benchmark a change
 
-Required at closing when the change touches benchmarked code: `data/` parsers and writers (`json-benchmark` for JSON, `pack-benchmark` for MessagePack `pack.hpp`, `cbor-benchmark` for CBOR `cbor.hpp`, all three for shared code such as `value*`, `sax*`), `core/` queues and memory backends (`queue.hpp`, `memory.hpp`: `queue-benchmark`). Bump/slab allocators have no benchmark: report **not verified** or measure ad hoc. Done means no degradation versus `main` beyond the run-to-run spread. If no suitable machine is available, report the item as **not verified** (indicative WSL2 numbers may be given but do not satisfy it) and ask the user how to proceed.
+Required at closing when the change touches benchmarked code: `data/` parsers and writers (`json-benchmark` for JSON, `pack-benchmark` for MessagePack `pack.hpp`, `cbor-benchmark` for CBOR `cbor.hpp`, all three for shared code such as `value*`, `sax*`), `core/` queues and memory backends (`queue.hpp`, `memory.hpp`: `queue-benchmark`), `core/` event loops (`reactor.hpp`, `proactor.hpp`, `io_*.hpp`, `backoff.hpp`: `io-benchmark`). Bump/slab allocators have no benchmark: report **not verified** or measure ad hoc. Done means no degradation versus `main` beyond the run-to-run spread. If no suitable machine is available, report the item as **not verified** (indicative WSL2 numbers may be given but do not satisfy it) and ask the user how to proceed.
 
 ## 1. Ask first
 
-Before running anything, ask the user: **is a real machine available, ideally both aarch64 and x86_64?** Memory ordering and SIMD behave differently on each, and numbers from a hypervisor are not trustworthy: `queue-benchmark` pins threads (`pthread_setaffinity_np`), which cannot control physical core placement under WSL2, and the `run_bench.sh` of `json-benchmark`, `pack-benchmark` and `cbor-benchmark` refuse to start unless the governor is `performance` and boost is off, then wait for the CPU to settle, `ALLOW_NOISY=1` overriding it. If only WSL2 is available, say that results are indicative only, relative, and not publishable. The repos are expected next to join (`../<repo>`); if one is missing, clone `https://github.com/joinframework/<repo>.git` there, never into the join tree.
+Before running anything, ask the user: **is a real machine available, ideally both aarch64 and x86_64?** Memory ordering and SIMD behave differently on each, and numbers from a hypervisor are not trustworthy: `queue-benchmark` and `io-benchmark` pin threads (`pthread_setaffinity_np`), which cannot control physical core placement under WSL2, and the `run_bench.sh` of `json-benchmark`, `pack-benchmark`, `cbor-benchmark` and `io-benchmark` refuse to start unless the governor is `performance` and boost is off, then wait for the CPU to settle, `ALLOW_NOISY=1` overriding it. If only WSL2 is available, say that results are indicative only, relative, and not publishable. The repos are expected next to join (`../<repo>`); if one is missing, clone `https://github.com/joinframework/<repo>.git` there, never into the join tree.
 
 ## 1b. Put the machine in performance mode
 
@@ -25,7 +25,7 @@ Run the governor command and the boost command for this CPU with `sudo` only whe
 
 ## 2. Compare, same machine, same session
 
-The repos fetch join from `main` by default (`FetchContent`, `GIT_TAG main`). To measure the branch, point them at the local checkout (`FETCHCONTENT_SOURCE_DIR_JOIN`, honoured by all four):
+The repos fetch join from `main` by default (`FetchContent`, `GIT_TAG main`). To measure the branch, point them at the local checkout (`FETCHCONTENT_SOURCE_DIR_JOIN`, honoured by all five):
 
 ```bash
 cmake -S . -B <scratchpad>/<repo>-branch -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_JOIN=<path-to-join>
@@ -39,6 +39,7 @@ Baseline: the same with a join `origin/main` worktree (`git -C <path-to-join> fe
 - **pack-benchmark** (same `run_bench.sh` protocol as json-benchmark): `<build>/benchmarks/performance/bench_<parse|serialize|statistics>_join`, same `taskset`, `GLIBC_TUNABLES` and conformance; datasets `canada`, `citm_catalog`, `twitter` (`.msgpack`).
 - **cbor-benchmark** (same `run_bench.sh` protocol as json-benchmark): `<build>/benchmarks/performance/bench_<parse|serialize|statistics>_join`, same `taskset` and `GLIBC_TUNABLES`; datasets `canada`, `citm_catalog`, `twitter` (`.cbor`). Conformance is one binary per library: run `<build>/benchmarks/conformance/conformance_join --output <scratchpad>/<main|branch>-conformance.json`.
 - **queue-benchmark** (its `run_bench.sh`: 10 repetitions, means): e.g. `<build>/benchmarks/mpmc/bench_mpmc_throughput --benchmark_filter="Join.*4/4/" --benchmark_repetitions=10 --benchmark_display_aggregates_only=true --benchmark_out=<scratchpad>/<main|branch>-mpmc.json`. Throughput, bulk and latency for `Spsc`, `Mpsc`, `Mpmc`, `LocalMem` and `ShmMem`.
+- **io-benchmark** (its `run_bench.sh`: 5 repetitions, each in its own process, median reported, latency samples pooled; needs liburing >= 2.3): `<build>/benchmarks/performance/bench_<reactor|proactor>_<pingpong|pump|post|idle>_join_<epoll|io_uring>` (the reactor is epoll only), each run a separate process with `LOOP_CPU` and `BENCH_CPU` set to two distinct physical cores (`SQPOLL_CPU` is fixed at configure time, `-DSQPOLL_CPU=<cpu>`), never under `taskset`, `IO_BENCH_SAMPLES_DIR=<scratchpad>/<main|branch>-samples` for the ping-pong and idle latency samples, `--benchmark_out=<scratchpad>/<main|branch>-<binary>-<n>.json`. Compare throughput and latency with `cpu_loop`, `cpu_aux` and `allocs`: a loop that spins more trades CPU for latency.
 
 Only the join entries matter for a regression check; the other libraries are context.
 
