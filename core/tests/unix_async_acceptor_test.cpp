@@ -243,6 +243,29 @@ TEST_F (UnixAsyncAcceptor, asyncAccept)
 
     client.close ();
     server.close ();
+
+    _current = new UnixStream::AsyncAcceptor;
+
+    ASSERT_EQ (_current->create (_path), 0) << join::lastError.message ();
+    ASSERT_EQ (_current->asyncAccept ([] (UnixStream::Socket&& sock, const std::error_code& ec, bool more) {
+        delete _current;
+        _current = nullptr;
+
+        onReport (std::move (sock), ec, more);
+    }),
+               0)
+        << join::lastError.message ();
+    ASSERT_EQ (client.connect (_path), 0) << join::lastError.message ();
+
+    {
+        ScopedLock<Mutex> lock (_mut);
+        ASSERT_TRUE (_cond.timedWait (lock, std::chrono::milliseconds (_timeout), [] () {
+            return _completions >= 2;
+        }));
+        ASSERT_FALSE (_code) << _code.message ();
+    }
+
+    client.close ();
 }
 
 /**
