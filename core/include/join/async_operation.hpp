@@ -129,6 +129,12 @@ namespace join
 
         /// handler invoked on completion.
         Wait waitHandler;
+
+        /// result ending a multishot wait.
+        std::error_code result;
+
+        /// multishot wait being ended.
+        bool ending = false;
     };
 
     /**

@@ -873,8 +873,21 @@ TEST_F (UdpAsyncSocket, asyncWaitMulti)
 
     client.close ();
     ASSERT_EQ (client.connect (closed), 0) << join::lastError.message ();
-    ASSERT_NE (client.asyncWaitMulti (onReportWait, true, false), -1) << join::lastError.message ();
-    ASSERT_NE (client.asyncWrite (nullptr, "hello", 5), -1) << join::lastError.message ();
+    _current = new Udp::AsyncSocket (std::move (client));
+    ASSERT_EQ (::send (_current->handle (), "hello", 5, 0), 5) << strerror (errno);
+    ASSERT_NE (_current->asyncWaitMulti (
+                   [] (const std::error_code& ec, bool more) {
+                       if (!more)
+                       {
+                           delete _current;
+                           _current = nullptr;
+                       }
+
+                       onReportWait (ec, more);
+                   },
+                   true, false),
+               -1)
+        << join::lastError.message ();
 
     {
         ScopedLock<Mutex> lock (_mut);
@@ -887,8 +900,6 @@ TEST_F (UdpAsyncSocket, asyncWaitMulti)
             return _completions > (completions + 1);
         }));
     }
-
-    client.close ();
 }
 
 /**
