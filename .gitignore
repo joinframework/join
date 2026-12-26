@@ -1,4 +1,4 @@
-build*
+build/
 Testing/
 *version.hpp
 *.cproject
