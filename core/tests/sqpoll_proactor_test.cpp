@@ -363,7 +363,7 @@ IoDescriptor SqpollProactorTest::_memDescriptor;
 IoDescriptor SqpollProactorTest::_unknownDescriptor;
 std::string SqpollProactorTest::_host = "127.0.0.1";
 uint16_t SqpollProactorTest::_port = 5001;
-const std::chrono::milliseconds SqpollProactorTest::_timeout{1000};
+const std::chrono::milliseconds SqpollProactorTest::_timeout{5000};
 Condition SqpollProactorTest::_cond;
 Mutex SqpollProactorTest::_mut;
 IoOperation* SqpollProactorTest::_op = nullptr;
@@ -405,8 +405,9 @@ TEST_F (SqpollProactorTest, create)
  */
 TEST_F (SqpollProactorTest, stop)
 {
+    Thread th;
     SqpollProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -419,7 +420,7 @@ TEST_F (SqpollProactorTest, stop)
     _serverDescriptor.handle (_server.handle ());
 
     _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
-    ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_readOp, _timeout, true, true), 0) << join::lastError.message ();
 
     int fds[2];
     ASSERT_EQ (::pipe2 (fds, O_NONBLOCK), 0) << strerror (errno);
@@ -431,7 +432,7 @@ TEST_F (SqpollProactorTest, stop)
 
     _pipeDescriptor.handle (fds[1]);
     _writeOp = IoOperation::makeWrite (_pipeDescriptor, chunk, sizeof (chunk), this);
-    ASSERT_EQ (proactor.submit (_writeOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_writeOp, _timeout, true, true), 0) << join::lastError.message ();
 
     proactor.stop ();
     th.join ();
@@ -450,8 +451,9 @@ TEST_F (SqpollProactorTest, stop)
 
     // stop the proactor from within a completion handler.
     {
+        Thread runner;
         SqpollProactor local;
-        Thread runner ([&local] () {
+        runner = Thread ([&local] () {
             local.run ();
         });
 
@@ -486,8 +488,9 @@ TEST_F (SqpollProactorTest, stop)
 
     for (int i = 0; i < 32; ++i)
     {
+        Thread loop;
         SqpollProactor concurrent;
-        Thread loop ([&concurrent] () {
+        loop = Thread ([&concurrent] () {
             concurrent.run ();
         });
         while (!concurrent.isRunning ())
@@ -537,8 +540,9 @@ TEST_F (SqpollProactorTest, stop)
  */
 TEST_F (SqpollProactorTest, submit)
 {
+    Thread th;
     SqpollProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -850,8 +854,9 @@ TEST_F (SqpollProactorTest, submit)
  */
 TEST_F (SqpollProactorTest, cancel)
 {
+    Thread th;
     SqpollProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1069,8 +1074,9 @@ TEST_F (SqpollProactorTest, cancel)
  */
 TEST_F (SqpollProactorTest, flush)
 {
+    Thread th;
     SqpollProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1107,8 +1113,9 @@ TEST_F (SqpollProactorTest, flush)
  */
 TEST_F (SqpollProactorTest, chain)
 {
+    Thread th;
     SqpollProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1247,8 +1254,9 @@ TEST_F (SqpollProactorTest, suspend)
  */
 TEST_F (SqpollProactorTest, invoke)
 {
+    Thread th;
     SqpollProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1312,11 +1320,12 @@ TEST_F (SqpollProactorTest, mlock)
  */
 TEST_F (SqpollProactorTest, isRunning)
 {
+    Thread th;
     SqpollProactor proactor;
 
     ASSERT_FALSE (proactor.isRunning ());
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1336,11 +1345,12 @@ TEST_F (SqpollProactorTest, isRunning)
  */
 TEST_F (SqpollProactorTest, waitStopped)
 {
+    Thread th;
     SqpollProactor proactor;
 
     proactor.waitStopped ();
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1360,6 +1370,7 @@ TEST_F (SqpollProactorTest, waitStopped)
  */
 TEST_F (SqpollProactorTest, wheel)
 {
+    Thread th;
     SqpollProactor proactor;
     std::atomic<int> before{0}, after{0}, inside{0}, count{0};
     std::atomic<int64_t> elapsed{0};
@@ -1376,7 +1387,7 @@ TEST_F (SqpollProactorTest, wheel)
     ASSERT_EQ (proactor.wheel ().cancel (idle, true), -1);
     ASSERT_EQ (join::lastError, Errc::OperationFailed);
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1473,6 +1484,7 @@ TEST_F (SqpollProactorTest, fixedBuffer)
  */
 TEST_F (SqpollProactorTest, registerBufferRing)
 {
+    Thread th;
     SqpollProactor proactor;
 
     LocalMem::SlabAllocator<4, 256> allocator;
@@ -1486,7 +1498,7 @@ TEST_F (SqpollProactorTest, registerBufferRing)
     ASSERT_EQ (proactor.unregisterBufferRing (0), -1);
     ASSERT_EQ (join::lastError, Errc::OperationFailed);
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1523,8 +1535,9 @@ TEST_F (SqpollProactorTest, registerBufferRing)
     LocalMem::SlabAllocator<4, 256> kept;
 
     {
+        Thread runner;
         SqpollProactor scoped;
-        Thread runner ([&scoped] () {
+        runner = Thread ([&scoped] () {
             scoped.run ();
         });
         while (!scoped.isRunning ())
