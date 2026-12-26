@@ -20,6 +20,7 @@ set(PUBLIC_HEADERS
     include/join/file.hpp
     include/join/traits.hpp
     include/join/variant.hpp
+    include/join/view.hpp
     include/join/reactor.hpp
     include/join/io_loop.hpp
     include/join/io_policy.hpp
