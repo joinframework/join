@@ -361,13 +361,12 @@ namespace join
             }
 
             AcceptHandler handler = std::move (accept->acceptHandler);
+            disarmOp (IoOperation::State::Busy);
 
             if (JOIN_LIKELY (handler))
             {
                 handler (std::move (sock), code, false);
             }
-
-            disarmOp (IoOperation::State::Busy);
         }
 
         /**
