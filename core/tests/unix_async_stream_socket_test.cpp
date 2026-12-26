@@ -661,8 +661,21 @@ TEST_F (UnixAsyncStreamSocket, asyncWaitMulti)
         completions = _completions;
     }
 
-    ASSERT_NE (client.asyncWaitMulti (onReportWait, true, false), -1) << join::lastError.message ();
-    ASSERT_EQ (::shutdown (client.handle (), SHUT_WR), 0) << strerror (errno);
+    _current = new UnixStream::AsyncSocket (std::move (client));
+    ASSERT_NE (_current->asyncWaitMulti (
+                   [] (const std::error_code& ec, bool more) {
+                       if (!more)
+                       {
+                           delete _current;
+                           _current = nullptr;
+                       }
+
+                       onReportWait (ec, more);
+                   },
+                   true, false),
+               -1)
+        << join::lastError.message ();
+    ASSERT_EQ (::shutdown (_current->handle (), SHUT_WR), 0) << strerror (errno);
     peer ().close ();
 
     {
@@ -676,8 +689,6 @@ TEST_F (UnixAsyncStreamSocket, asyncWaitMulti)
             return _completions > last;
         }));
     }
-
-    client.close ();
 }
 
 /**

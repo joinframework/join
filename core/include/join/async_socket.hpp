@@ -614,16 +614,26 @@ namespace join
                 return;
             }
 
-            WaitHandler handler = std::move (wait->waitHandler);
-
             if (wait->op.more)
             {
+                if (!wait->ending)
+                {
+                    wait->ending = true;
+                    wait->result = result;
+                }
+
                 cancelOperation (wait->op);
+
+                return;
             }
-            else
+
+            if (wait->ending)
             {
-                releaseOperation (wait);
+                result = wait->result;
             }
+
+            WaitHandler handler = std::move (wait->waitHandler);
+            releaseOperation (wait);
 
             if (handler)
             {
