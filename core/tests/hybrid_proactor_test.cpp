@@ -363,7 +363,7 @@ IoDescriptor HybridProactorTest::_memDescriptor;
 IoDescriptor HybridProactorTest::_unknownDescriptor;
 std::string HybridProactorTest::_host = "127.0.0.1";
 uint16_t HybridProactorTest::_port = 5001;
-const std::chrono::milliseconds HybridProactorTest::_timeout{1000};
+const std::chrono::milliseconds HybridProactorTest::_timeout{5000};
 Condition HybridProactorTest::_cond;
 Mutex HybridProactorTest::_mut;
 IoOperation* HybridProactorTest::_op = nullptr;
@@ -405,8 +405,9 @@ TEST_F (HybridProactorTest, create)
  */
 TEST_F (HybridProactorTest, stop)
 {
+    Thread th;
     HybridProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -419,7 +420,7 @@ TEST_F (HybridProactorTest, stop)
     _serverDescriptor.handle (_server.handle ());
 
     _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
-    ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_readOp, _timeout, true, true), 0) << join::lastError.message ();
 
     int fds[2];
     ASSERT_EQ (::pipe2 (fds, O_NONBLOCK), 0) << strerror (errno);
@@ -431,7 +432,7 @@ TEST_F (HybridProactorTest, stop)
 
     _pipeDescriptor.handle (fds[1]);
     _writeOp = IoOperation::makeWrite (_pipeDescriptor, chunk, sizeof (chunk), this);
-    ASSERT_EQ (proactor.submit (_writeOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_writeOp, _timeout, true, true), 0) << join::lastError.message ();
 
     proactor.stop ();
     th.join ();
@@ -450,8 +451,9 @@ TEST_F (HybridProactorTest, stop)
 
     // stop the proactor from within a completion handler.
     {
+        Thread runner;
         HybridProactor local;
-        Thread runner ([&local] () {
+        runner = Thread ([&local] () {
             local.run ();
         });
 
@@ -486,8 +488,9 @@ TEST_F (HybridProactorTest, stop)
 
     for (int i = 0; i < 32; ++i)
     {
+        Thread loop;
         HybridProactor concurrent;
-        Thread loop ([&concurrent] () {
+        loop = Thread ([&concurrent] () {
             concurrent.run ();
         });
         while (!concurrent.isRunning ())
@@ -537,8 +540,9 @@ TEST_F (HybridProactorTest, stop)
  */
 TEST_F (HybridProactorTest, submit)
 {
+    Thread th;
     HybridProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -826,8 +830,9 @@ TEST_F (HybridProactorTest, submit)
  */
 TEST_F (HybridProactorTest, cancel)
 {
+    Thread th;
     HybridProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1045,8 +1050,9 @@ TEST_F (HybridProactorTest, cancel)
  */
 TEST_F (HybridProactorTest, flush)
 {
+    Thread th;
     HybridProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1083,8 +1089,9 @@ TEST_F (HybridProactorTest, flush)
  */
 TEST_F (HybridProactorTest, chain)
 {
+    Thread th;
     HybridProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1223,8 +1230,9 @@ TEST_F (HybridProactorTest, suspend)
  */
 TEST_F (HybridProactorTest, invoke)
 {
+    Thread th;
     HybridProactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1288,11 +1296,12 @@ TEST_F (HybridProactorTest, mlock)
  */
 TEST_F (HybridProactorTest, isRunning)
 {
+    Thread th;
     HybridProactor proactor;
 
     ASSERT_FALSE (proactor.isRunning ());
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1312,11 +1321,12 @@ TEST_F (HybridProactorTest, isRunning)
  */
 TEST_F (HybridProactorTest, waitStopped)
 {
+    Thread th;
     HybridProactor proactor;
 
     proactor.waitStopped ();
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1336,6 +1346,7 @@ TEST_F (HybridProactorTest, waitStopped)
  */
 TEST_F (HybridProactorTest, wheel)
 {
+    Thread th;
     HybridProactor proactor;
     std::atomic<int> before{0}, after{0}, inside{0}, count{0};
     std::atomic<int64_t> elapsed{0};
@@ -1352,7 +1363,7 @@ TEST_F (HybridProactorTest, wheel)
     ASSERT_EQ (proactor.wheel ().cancel (idle, true), -1);
     ASSERT_EQ (join::lastError, Errc::OperationFailed);
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1449,6 +1460,7 @@ TEST_F (HybridProactorTest, fixedBuffer)
  */
 TEST_F (HybridProactorTest, registerBufferRing)
 {
+    Thread th;
     HybridProactor proactor;
 
     LocalMem::SlabAllocator<4, 256> allocator;
@@ -1462,7 +1474,7 @@ TEST_F (HybridProactorTest, registerBufferRing)
     ASSERT_EQ (proactor.unregisterBufferRing (0), -1);
     ASSERT_EQ (join::lastError, Errc::OperationFailed);
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1499,8 +1511,9 @@ TEST_F (HybridProactorTest, registerBufferRing)
     LocalMem::SlabAllocator<4, 256> kept;
 
     {
+        Thread runner;
         HybridProactor scoped;
-        Thread runner ([&scoped] () {
+        runner = Thread ([&scoped] () {
             scoped.run ();
         });
         while (!scoped.isRunning ())

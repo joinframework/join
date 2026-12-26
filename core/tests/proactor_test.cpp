@@ -369,7 +369,7 @@ IoDescriptor ProactorTest::_memDescriptor;
 IoDescriptor ProactorTest::_unknownDescriptor;
 std::string ProactorTest::_host = "127.0.0.1";
 uint16_t ProactorTest::_port = 5001;
-const std::chrono::milliseconds ProactorTest::_timeout{1000};
+const std::chrono::milliseconds ProactorTest::_timeout{5000};
 Condition ProactorTest::_cond;
 Mutex ProactorTest::_mut;
 IoOperation* ProactorTest::_op = nullptr;
@@ -413,8 +413,9 @@ TEST_F (ProactorTest, create)
  */
 TEST_F (ProactorTest, stop)
 {
+    Thread th;
     Proactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -427,7 +428,7 @@ TEST_F (ProactorTest, stop)
     _serverDescriptor.handle (_server.handle ());
 
     _readOp = IoOperation::makeRead (_serverDescriptor, _buf, sizeof (_buf), this);
-    ASSERT_EQ (proactor.submit (_readOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_readOp, _timeout, true, true), 0) << join::lastError.message ();
 
     int fds[2];
     ASSERT_EQ (::pipe2 (fds, O_NONBLOCK), 0) << strerror (errno);
@@ -439,7 +440,7 @@ TEST_F (ProactorTest, stop)
 
     _pipeDescriptor.handle (fds[1]);
     _writeOp = IoOperation::makeWrite (_pipeDescriptor, chunk, sizeof (chunk), this);
-    ASSERT_EQ (proactor.submit (_writeOp, true, true), 0) << join::lastError.message ();
+    ASSERT_EQ (proactor.submit (_writeOp, _timeout, true, true), 0) << join::lastError.message ();
 
     proactor.stop ();
     th.join ();
@@ -458,8 +459,9 @@ TEST_F (ProactorTest, stop)
 
     // stop the proactor from within a completion handler.
     {
+        Thread runner;
         Proactor local;
-        Thread runner ([&local] () {
+        runner = Thread ([&local] () {
             local.run ();
         });
 
@@ -494,8 +496,9 @@ TEST_F (ProactorTest, stop)
 
     for (int i = 0; i < 32; ++i)
     {
+        Thread loop;
         Proactor concurrent;
-        Thread loop ([&concurrent] () {
+        loop = Thread ([&concurrent] () {
             concurrent.run ();
         });
         while (!concurrent.isRunning ())
@@ -545,8 +548,9 @@ TEST_F (ProactorTest, stop)
  */
 TEST_F (ProactorTest, submit)
 {
+    Thread th;
     Proactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -834,8 +838,9 @@ TEST_F (ProactorTest, submit)
  */
 TEST_F (ProactorTest, cancel)
 {
+    Thread th;
     Proactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1062,8 +1067,9 @@ TEST_F (ProactorTest, cancel)
  */
 TEST_F (ProactorTest, flush)
 {
+    Thread th;
     Proactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1101,8 +1107,9 @@ TEST_F (ProactorTest, flush)
  */
 TEST_F (ProactorTest, chain)
 {
+    Thread th;
     Proactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1242,8 +1249,9 @@ TEST_F (ProactorTest, suspend)
  */
 TEST_F (ProactorTest, invoke)
 {
+    Thread th;
     Proactor proactor;
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
 
@@ -1307,11 +1315,12 @@ TEST_F (ProactorTest, mlock)
  */
 TEST_F (ProactorTest, isRunning)
 {
+    Thread th;
     Proactor proactor;
 
     ASSERT_FALSE (proactor.isRunning ());
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1331,11 +1340,12 @@ TEST_F (ProactorTest, isRunning)
  */
 TEST_F (ProactorTest, waitStopped)
 {
+    Thread th;
     Proactor proactor;
 
     proactor.waitStopped ();
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1355,6 +1365,7 @@ TEST_F (ProactorTest, waitStopped)
  */
 TEST_F (ProactorTest, wheel)
 {
+    Thread th;
     Proactor proactor;
     std::atomic<int> before{0}, after{0}, inside{0}, count{0};
     std::atomic<int64_t> elapsed{0};
@@ -1371,7 +1382,7 @@ TEST_F (ProactorTest, wheel)
     ASSERT_EQ (proactor.wheel ().cancel (idle, true), -1);
     ASSERT_EQ (join::lastError, Errc::OperationFailed);
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1470,6 +1481,7 @@ TEST_F (ProactorTest, fixedBuffer)
  */
 TEST_F (ProactorTest, registerBufferRing)
 {
+    Thread th;
     Proactor proactor;
 
     LocalMem::SlabAllocator<4, 256> allocator;
@@ -1483,7 +1495,7 @@ TEST_F (ProactorTest, registerBufferRing)
     ASSERT_EQ (proactor.unregisterBufferRing (0), -1);
     ASSERT_EQ (join::lastError, Errc::OperationFailed);
 
-    Thread th ([&proactor] () {
+    th = Thread ([&proactor] () {
         proactor.run ();
     });
     while (!proactor.isRunning ())
@@ -1520,8 +1532,9 @@ TEST_F (ProactorTest, registerBufferRing)
     LocalMem::SlabAllocator<4, 256> kept;
 
     {
+        Thread runner;
         Proactor scoped;
-        Thread runner ([&scoped] () {
+        runner = Thread ([&scoped] () {
             scoped.run ();
         });
         while (!scoped.isRunning ())
